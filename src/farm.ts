@@ -304,15 +304,7 @@ export class FarmEnvironment {
       }
     }
 
-    // Outer world safety perimeter matching the full real OSM Münsing–Ammerland–Weipertshausen map
-    const wX = WORLD_MAX_X - WORLD_MIN_X;
-    const wZ = WORLD_MAX_Z - WORLD_MIN_Z;
-    const cX = (WORLD_MIN_X + WORLD_MAX_X) * 0.5;
-    const cZ = (WORLD_MIN_Z + WORLD_MAX_Z) * 0.5;
-    this.addStaticBox(world, groundMat, cX, 20, WORLD_MIN_Z - 4, wX, 60, 4);
-    this.addStaticBox(world, groundMat, cX, 20, WORLD_MAX_Z + 4, wX, 60, 4);
-    this.addStaticBox(world, groundMat, WORLD_MIN_X - 4, 20, cZ, 4, 60, wZ);
-    this.addStaticBox(world, groundMat, WORLD_MAX_X + 4, 20, cZ, 4, 60, wZ);
+    // Outer map boundaries are handled softly at the true terrain edge in tractor.ts (no hard invisible walls!)
   }
 
   private buildHayBarn(scene: THREE.Scene, world: CANNON.World, groundMat: CANNON.Material): void {

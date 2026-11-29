@@ -954,22 +954,92 @@ async function main() {
         }
       }
 
-      // Compact AABB physics collider for village hubs & major roads
+      // True Oriented Bounding Box (OBB) physics collider for village hubs & major roads —
+      // aligned to the building's exact longest wall (zero diagonal invisible corners!) and checked against all OSM roads!
       const nearHub =
         Math.hypot(cx - altwirtSpot[0], cz - altwirtSpot[1]) < 260 ||
         Math.hypot(cx - muensingData.spots.wimpasing[0], cz - muensingData.spots.wimpasing[1]) < 220 ||
         Math.hypot(cx - sebaldSpot[0], cz - sebaldSpot[1]) < 240 ||
-        Math.hypot(cx - muensingData.spots.weipertshausen[0], cz - muensingData.spots.weipertshausen[1]) < 180 ||
-        Math.hypot(cx - muensingData.spots.ried[0], cz - muensingData.spots.ried[1]) < 160;
-      if (nearHub && bw > 3.5 && bd > 3.5 && bw < 65 && bd < 65) {
-        colliders.push([
-          Math.round(cx * 10) / 10,
-          Math.round((terrainY + baseH * 0.45) * 10) / 10,
-          Math.round(cz * 10) / 10,
-          Math.round(bw * 0.86 * 10) / 10,
-          Math.round(baseH * 10) / 10,
-          Math.round(bd * 0.86 * 10) / 10
-        ]);
+        Math.hypot(cx - muensingData.spots.weipertshausen[0], cz - muensingData.spots.weipertshausen[1]) < 220 ||
+        Math.hypot(cx - muensingData.spots.ried[0], cz - muensingData.spots.ried[1]) < 180;
+      if (nearHub && bw > 3.5 && bd > 3.5 && bw < 65 && bd < 65 && wallInfos.length > 0) {
+        // Pick dominant orientation from longest grounded wall
+        let bestW = wallInfos[0];
+        for (const wi of wallInfos) {
+          if (wi.len > bestW.len) bestW = wi;
+        }
+        const ux = bestW.ux;
+        const uz = bestW.uz;
+        const vx = -uz;
+        const vz = ux;
+        // Project all wall vertices onto the building's true local axes (u, v)
+        let minU = Infinity, maxU = -Infinity, minV = Infinity, maxV = -Infinity;
+        for (const poly of walls) {
+          for (const [px, , pz] of poly) {
+            const u = (px - cx) * ux + (pz - cz) * uz;
+            const v = (px - cx) * vx + (pz - cz) * vz;
+            if (u < minU) minU = u;
+            if (u > maxU) maxU = u;
+            if (v < minV) minV = v;
+            if (v > maxV) maxV = v;
+          }
+        }
+        const midU = (minU + maxU) * 0.5;
+        const midV = (minV + maxV) * 0.5;
+        const obbCx = cx + ux * midU + vx * midV;
+        const obbCz = cz + uz * midU + vz * midV;
+        // Inset slightly (0.86) inside real walls so eaves/corners never feel like invisible walls
+        const obbW = Math.max(2.0, (maxU - minU) * 0.86);
+        const obbD = Math.max(2.0, (maxV - minV) * 0.86);
+        // Three.js / Cannon-es Y rotation mapping local +X to (ux, uz) and local +Z to (-uz, ux):
+        // local (1,0,0) rotated by rotY around Y = (cos(rotY), 0, -sin(rotY)) => rotY = atan2(-uz, ux)
+        const rotY = Math.atan2(-uz, ux);
+
+        // Verify this OBB does NOT encroach on any real OSM road centerline (within 2.6m)!
+        let blocksRoad = false;
+        const cosR = Math.cos(rotY);
+        const sinR = Math.sin(rotY);
+        const halfW = obbW * 0.5;
+        const halfD = obbD * 0.5;
+        const maxRad = Math.hypot(halfW, halfD) + 3.0;
+        for (const r of muensingData.roads) {
+          const rpts = r.pts;
+          if (!rpts || rpts.length < 2) continue;
+          for (let ri = 0; ri < rpts.length - 1; ri++) {
+            const [ax, az] = rpts[ri];
+            const [bx, bz] = rpts[ri + 1];
+            const midRx = (ax + bx) * 0.5;
+            const midRz = (az + bz) * 0.5;
+            if (Math.hypot(midRx - obbCx, midRz - obbCz) > maxRad + Math.hypot(bx - ax, bz - az) * 0.5) continue;
+            for (const t of [0, 0.25, 0.5, 0.75, 1]) {
+              const rx = ax + (bx - ax) * t - obbCx;
+              const rz = az + (bz - az) * t - obbCz;
+              // Inverse rotate into OBB local space
+              const lx = rx * cosR - rz * sinR;
+              const lz = rx * sinR + rz * cosR;
+              const dx = Math.max(0, Math.abs(lx) - halfW);
+              const dz = Math.max(0, Math.abs(lz) - halfD);
+              if (Math.hypot(dx, dz) < 2.6) {
+                blocksRoad = true;
+                break;
+              }
+            }
+            if (blocksRoad) break;
+          }
+          if (blocksRoad) break;
+        }
+
+        if (!blocksRoad) {
+          colliders.push([
+            Math.round(obbCx * 10) / 10,
+            Math.round((terrainY + baseH * 0.45) * 10) / 10,
+            Math.round(obbCz * 10) / 10,
+            Math.round(obbW * 10) / 10,
+            Math.round(baseH * 10) / 10,
+            Math.round(obbD * 10) / 10,
+            Math.round(rotY * 1000) / 1000
+          ]);
+        }
       }
     }
   }

@@ -1217,9 +1217,9 @@ export class RealMuensingWorld {
 
     fetch('./map/lod2_colliders.json')
       .then((res) => (res.ok ? res.json() : []))
-      .then((boxes: [number, number, number, number, number, number][]) => {
-        for (const [x, y, z, w, h, d] of boxes) {
-          this.addStaticBox(world, groundMat, x, y, z, w, h, d, 0);
+      .then((boxes: [number, number, number, number, number, number, number?][]) => {
+        for (const [x, y, z, w, h, d, rotY] of boxes) {
+          this.addStaticBox(world, groundMat, x, y, z, w, h, d, rotY ?? 0);
         }
       })
       .catch(() => {
