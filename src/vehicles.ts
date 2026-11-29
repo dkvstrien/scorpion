@@ -97,6 +97,18 @@ export class ExplorerVehicleManager {
   private boatWakeGroup = new THREE.Group();
   private boatWakeMats: THREE.MeshBasicMaterial[] = [];
   private boatLampMat!: THREE.MeshStandardMaterial;
+  private readonly _eyePos = new THREE.Vector3();
+  private readonly _telemetry: VehicleTelemetry = {
+    mode: 'scorpion',
+    pos: new THREE.Vector3(),
+    heading: 0,
+    speedMs: 0,
+    eyePos: this._eyePos,
+    camDist: 15.6,
+    camHeight: 2.35,
+    camPitchDefault: 0.31,
+    label: 'Scorpion 741'
+  };
 
   private obstacles: ObstacleObb[] = [];
 
@@ -203,9 +215,10 @@ export class ExplorerVehicleManager {
       landZ = prevPos.z - Math.sin(prevHeading) * 2.4;
     }
 
-    const landY = getDrivableGroundY(landX, landZ);
     if (next === 'unimog') {
-      this.unimogPos.set(landX, landY, landZ);
+      this.unimogPos.set(landX, 0, landZ);
+      this.resolveHorizontalObstacles(this.unimogPos, 1.35);
+      this.unimogPos.y = getDrivableGroundY(this.unimogPos.x, this.unimogPos.z);
       this.unimogHeading = landH;
       this.unimogSpeed = 0;
       this.syncUnimogVisuals(0);
@@ -216,7 +229,9 @@ export class ExplorerVehicleManager {
       };
     }
     if (next === 'bike') {
-      this.bikePos.set(landX, landY, landZ);
+      this.bikePos.set(landX, 0, landZ);
+      this.resolveHorizontalObstacles(this.bikePos, 0.55);
+      this.bikePos.y = getDrivableGroundY(this.bikePos.x, this.bikePos.z);
       this.bikeHeading = landH;
       this.bikeSpeed = 0;
       this.bikeLean = 0;
@@ -228,7 +243,9 @@ export class ExplorerVehicleManager {
       };
     }
     // On-Foot Explorer
-    this.footPos.set(landX, landY, landZ);
+    this.footPos.set(landX, 0, landZ);
+    this.resolveHorizontalObstacles(this.footPos, 0.42);
+    this.footPos.y = getDrivableGroundY(this.footPos.x, this.footPos.z);
     this.footHeading = landH;
     this.footSpeed = 0;
     this.footVelY = 0;
@@ -259,6 +276,7 @@ export class ExplorerVehicleManager {
       this.footHeading = heading;
       this.footSpeed = 0;
       this.footVelY = 0;
+      this.footGrounded = true;
       this.syncFootVisuals(0);
     } else if (this.mode === 'boat') {
       const bx = Math.min(x, getShorelineX(z) - 18);
@@ -295,69 +313,65 @@ export class ExplorerVehicleManager {
   }
 
   public getTelemetry(scorpionPos: THREE.Vector3, scorpionHeading: number, scorpionSpeedMs: number): VehicleTelemetry {
+    const t = this._telemetry;
     if (this.mode === 'unimog') {
-      return {
-        mode: 'unimog',
-        pos: this.unimogPos,
-        heading: this.unimogHeading,
-        speedMs: this.unimogSpeed,
-        eyePos: new THREE.Vector3(this.unimogPos.x, this.unimogPos.y + 2.05, this.unimogPos.z),
-        camDist: 11.5,
-        camHeight: 2.1,
-        camPitchDefault: 0.26,
-        label: 'Unimog 406'
-      };
+      t.mode = 'unimog';
+      t.pos = this.unimogPos;
+      t.heading = this.unimogHeading;
+      t.speedMs = this.unimogSpeed;
+      this._eyePos.set(this.unimogPos.x, this.unimogPos.y + 2.05, this.unimogPos.z);
+      t.camDist = 11.5;
+      t.camHeight = 2.1;
+      t.camPitchDefault = 0.26;
+      t.label = 'Unimog 406';
+      return t;
     }
     if (this.mode === 'bike') {
-      return {
-        mode: 'bike',
-        pos: this.bikePos,
-        heading: this.bikeHeading,
-        speedMs: this.bikeSpeed,
-        eyePos: new THREE.Vector3(this.bikePos.x, this.bikePos.y + 1.62, this.bikePos.z),
-        camDist: 5.8,
-        camHeight: 1.55,
-        camPitchDefault: 0.22,
-        label: 'Touring Bike'
-      };
+      t.mode = 'bike';
+      t.pos = this.bikePos;
+      t.heading = this.bikeHeading;
+      t.speedMs = this.bikeSpeed;
+      this._eyePos.set(this.bikePos.x, this.bikePos.y + 1.62, this.bikePos.z);
+      t.camDist = 5.8;
+      t.camHeight = 1.55;
+      t.camPitchDefault = 0.22;
+      t.label = 'Touring Bike';
+      return t;
     }
     if (this.mode === 'foot') {
-      return {
-        mode: 'foot',
-        pos: this.footPos,
-        heading: this.footHeading,
-        speedMs: this.footSpeed,
-        eyePos: new THREE.Vector3(this.footPos.x, this.footPos.y + 1.65, this.footPos.z),
-        camDist: 5.0,
-        camHeight: 1.55,
-        camPitchDefault: 0.2,
-        label: 'On Foot'
-      };
+      t.mode = 'foot';
+      t.pos = this.footPos;
+      t.heading = this.footHeading;
+      t.speedMs = this.footSpeed;
+      this._eyePos.set(this.footPos.x, this.footPos.y + 1.65, this.footPos.z);
+      t.camDist = 5.0;
+      t.camHeight = 1.55;
+      t.camPitchDefault = 0.2;
+      t.label = 'On Foot';
+      return t;
     }
     if (this.mode === 'boat') {
-      return {
-        mode: 'boat',
-        pos: this.boatPos,
-        heading: this.boatHeading,
-        speedMs: this.boatSpeed,
-        eyePos: new THREE.Vector3(this.boatPos.x, this.boatPos.y + 1.55, this.boatPos.z),
-        camDist: 14.0,
-        camHeight: 2.2,
-        camPitchDefault: 0.25,
-        label: 'Lake Boat'
-      };
+      t.mode = 'boat';
+      t.pos = this.boatPos;
+      t.heading = this.boatHeading;
+      t.speedMs = this.boatSpeed;
+      this._eyePos.set(this.boatPos.x, this.boatPos.y + 1.55, this.boatPos.z);
+      t.camDist = 14.0;
+      t.camHeight = 2.2;
+      t.camPitchDefault = 0.25;
+      t.label = 'Lake Boat';
+      return t;
     }
-    return {
-      mode: 'scorpion',
-      pos: scorpionPos,
-      heading: scorpionHeading,
-      speedMs: scorpionSpeedMs,
-      eyePos: scorpionPos.clone().add(new THREE.Vector3(0, 2.4, 0)),
-      camDist: 15.6,
-      camHeight: 2.35,
-      camPitchDefault: 0.31,
-      label: 'Scorpion 741'
-    };
+    t.mode = 'scorpion';
+    t.pos = scorpionPos;
+    t.heading = scorpionHeading;
+    t.speedMs = scorpionSpeedMs;
+    this._eyePos.set(scorpionPos.x, scorpionPos.y + 2.4, scorpionPos.z);
+    t.camDist = 15.6;
+    t.camHeight = 2.35;
+    t.camPitchDefault = 0.31;
+    t.label = 'Scorpion 741';
+    return t;
   }
 
   private resolveHorizontalObstacles(pos: THREE.Vector3, radius: number): boolean {
@@ -366,37 +380,77 @@ export class ExplorerVehicleManager {
     pos.x = THREE.MathUtils.clamp(pos.x, WORLD_MIN_X + 6, WORLD_MAX_X - 6);
     pos.z = THREE.MathUtils.clamp(pos.z, WORLD_MIN_Z + 6, WORLD_MAX_Z - 6);
 
-    // Keep land vehicles out of deep Starnberger See (allow driving onto Sebald Pier!)
-    const onPier =
-      Math.abs(pos.z - SEBALD_PIER.z) <= SEBALD_PIER.halfWidth &&
+    // Keep land vehicles out of deep Starnberger See, while clamping smoothly along Sebald Pier rails (no shore snap!)
+    const minX = getShorelineX(pos.z) - 2.0;
+    const inPierCorridor =
       pos.x <= SEBALD_PIER.eastX + 4 &&
-      pos.x >= SEBALD_PIER.westX + 1.5;
-    if (!onPier) {
-      const minX = getShorelineX(pos.z) - 2.0;
-      if (pos.x < minX) {
+      pos.x >= SEBALD_PIER.westX - 1.5 &&
+      Math.abs(pos.z - SEBALD_PIER.z) <= SEBALD_PIER.halfWidth + 3.8;
+    if (pos.x < minX) {
+      if (inPierCorridor) {
+        const zLimit = Math.max(0.5, SEBALD_PIER.halfWidth - radius * 0.7);
+        if (pos.z < SEBALD_PIER.z - zLimit) {
+          pos.z = SEBALD_PIER.z - zLimit;
+          hit = true;
+        } else if (pos.z > SEBALD_PIER.z + zLimit) {
+          pos.z = SEBALD_PIER.z + zLimit;
+          hit = true;
+        }
+        if (pos.x < SEBALD_PIER.westX + 1.5 + radius) {
+          pos.x = SEBALD_PIER.westX + 1.5 + radius;
+          hit = true;
+        }
+      } else {
         pos.x = minX;
         hit = true;
       }
     }
 
-    // Keep smoothly clear of Dairy Barn side walls while leaving feed alley wide open!
-    const inDairyZ = Math.abs(pos.z - DAIRY_BARN_CENTER.z) < 30.2;
-    if (inDairyZ && Math.abs(pos.x - DAIRY_BARN_CENTER.x) < 14.5) {
-      // Allow free passage inside feed alley (world x ~ 569.3 .. 573.5)
-      if (pos.x > 568.5 && pos.x < 574.2) {
-        if (pos.x < 569.4 + radius) pos.x = 569.4 + radius;
-        if (pos.x > 573.4 - radius) pos.x = 573.4 - radius;
-      } else {
-        // Push out of Dairy Barn exterior side walls cleanly
-        const penW = pos.x - (DAIRY_BARN_CENTER.x - 14.2 - radius);
-        const penE = DAIRY_BARN_CENTER.x + 14.2 + radius - pos.x;
-        const penN = pos.z - (DAIRY_BARN_CENTER.z - 30.0 - radius);
-        const penS = DAIRY_BARN_CENTER.z + 30.0 + radius - pos.z;
-        const m = Math.min(penW, penE, penN, penS);
-        if (m === penW) pos.x = DAIRY_BARN_CENTER.x - 14.2 - radius;
-        else if (m === penE) pos.x = DAIRY_BARN_CENTER.x + 14.2 + radius;
-        else if (m === penN) pos.z = DAIRY_BARN_CENTER.z - 30.0 - radius;
-        else pos.z = DAIRY_BARN_CENTER.z + 30.0 + radius;
+    // Exact rotated local-frame Dairy Barn, SW milk-room wing, NE silos, East equipment & NW slurry tanks collision
+    // leaving the 4.5 m North-to-South concrete feed alley (lx ∈ [-8.1, -3.6]) 100% clear!
+    const ddx = pos.x - DAIRY_BARN_CENTER.x;
+    const ddz = pos.z - DAIRY_BARN_CENTER.z;
+    if (Math.abs(ddx) < 55 && Math.abs(ddz) < 44) {
+      const dairyRot = -0.01885;
+      const cosD = Math.cos(dairyRot);
+      const sinD = Math.sin(dairyRot);
+      let lx = ddx * cosD - ddz * sinD;
+      let lz = ddx * sinD + ddz * cosD;
+      let movedLocal = false;
+
+      const pushOutLocalBox = (minXBox: number, maxXBox: number, minZBox: number, maxZBox: number): void => {
+        const x0 = minXBox - radius;
+        const x1 = maxXBox + radius;
+        const z0 = minZBox - radius;
+        const z1 = maxZBox + radius;
+        if (lx > x0 && lx < x1 && lz > z0 && lz < z1) {
+          const pL = lx - x0;
+          const pR = x1 - lx;
+          const pN = lz - z0;
+          const pS = z1 - lz;
+          const m = Math.min(pL, pR, pN, pS);
+          if (m === pL) lx = x0;
+          else if (m === pR) lx = x1;
+          else if (m === pN) lz = z0;
+          else lz = z1;
+          movedLocal = true;
+        }
+      };
+
+      // Main barn west section (west of feed alley), east section (east of feed alley), SW milk-room wing,
+      // NE grain silos, East hay shelter & parked tractor+TMR, NW silage stack & slurry tanks:
+      pushOutLocalBox(-13.8, -8.1, -29.8, 29.8); // West cubicle bay
+      pushOutLocalBox(-3.6, 13.8, -29.8, 29.8);  // East cubicle bay
+      pushOutLocalBox(-13.8, -8.1, 22.0, 36.0);  // SW milk-room wing
+      pushOutLocalBox(14.1, 17.8, -29.6, -21.4); // NE grain silos
+      pushOutLocalBox(16.1, 19.6, -10.5, -1.5);  // East hay rack
+      pushOutLocalBox(15.6, 19.4, 8.2, 18.8);    // Parked green tractor + red TMR mixer
+      pushOutLocalBox(-19.5, -15.5, -16.0, -8.0);// NW silage stack
+      pushOutLocalBox(-51.5, -24.5, -32.2, -19.0);// NW slurry tanks
+
+      if (movedLocal) {
+        pos.x = DAIRY_BARN_CENTER.x + lx * cosD + lz * sinD;
+        pos.z = DAIRY_BARN_CENTER.z - lx * sinD + lz * cosD;
         hit = true;
       }
     }
@@ -432,6 +486,7 @@ export class ExplorerVehicleManager {
   }
 
   public update(dt: number, elapsed: number, input: ExplorerInput): void {
+    const stepDt = Math.min(Math.max(dt, 0), 0.1);
     // Always gently bob the moored wooden boat even when driving on land!
     if (this.mode !== 'boat') {
       this.boatGroup.position.y = WATER_LEVEL + Math.sin(elapsed * 1.6) * 0.06;
@@ -440,13 +495,13 @@ export class ExplorerVehicleManager {
     }
 
     if (this.mode === 'unimog') {
-      this.updateUnimog(dt, input);
+      this.updateUnimog(stepDt, input);
     } else if (this.mode === 'bike') {
-      this.updateBike(dt, input);
+      this.updateBike(stepDt, input);
     } else if (this.mode === 'foot') {
-      this.updateFoot(dt, input);
+      this.updateFoot(stepDt, input);
     } else if (this.mode === 'boat') {
-      this.updateBoat(dt, elapsed, input);
+      this.updateBoat(stepDt, elapsed, input);
     }
   }
 

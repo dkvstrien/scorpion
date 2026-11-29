@@ -133,10 +133,31 @@ export class MuensingMiniMap {
     tractorHeading: number,
     cars: { x: number; z: number }[],
     markers: MiniMapMarker[],
-    elapsed: number
+    elapsed: number,
+    discoveries?: { x: number; z: number; found: boolean }[]
   ): void {
     const ctx = this.ctx;
     ctx.drawImage(this.baseCanvas, 0, 0);
+
+    // Subtle Bavarian landmark discovery pips (golden star-diamonds when found, soft beacon dots when undiscovered!)
+    if (discoveries) {
+      for (const d of discoveries) {
+        const dx = this.toPX(d.x);
+        const dz = this.toPZ(d.z);
+        ctx.fillStyle = d.found ? '#ffe052' : 'rgba(255, 240, 175, 0.45)';
+        ctx.strokeStyle = 'rgba(15, 20, 18, 0.85)';
+        ctx.lineWidth = 0.9;
+        ctx.beginPath();
+        const r = d.found ? 2.5 : 1.7;
+        ctx.moveTo(dx, dz - r);
+        ctx.lineTo(dx + r, dz);
+        ctx.lineTo(dx, dz + r);
+        ctx.lineTo(dx - r, dz);
+        ctx.closePath();
+        ctx.fill();
+        if (d.found) ctx.stroke();
+      }
+    }
 
     // Village cars
     ctx.fillStyle = '#ffffff';

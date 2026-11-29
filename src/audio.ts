@@ -104,6 +104,9 @@ export class FarmAudio {
   private birdTimer = 2.4;
   private cowbellTimer = 6.5;
 
+  private rainGain: GainNode | null = null;
+  private rainSrc: AudioBufferSourceNode | null = null;
+
   public enabled = true;
   public ambienceEnabled = true;
   public masterVolume = 0.85;
@@ -111,6 +114,7 @@ export class FarmAudio {
   private lastImpactTime = 0;
   private lastAlarmTime = 0;
   private lastCarHornTime = 0;
+  private lastFootstepTime = 0;
 
   private telemetry: AudioTelemetry = {
     started: false,
@@ -414,8 +418,13 @@ export class FarmAudio {
 
   public setAmbienceEnabled(on: boolean): void {
     this.ambienceEnabled = on;
-    if (!on && this.ambGain && this.ctx) {
-      this.ambGain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.15);
+    if (!on && this.ctx) {
+      if (this.ambGain) {
+        this.ambGain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.15);
+      }
+      if (this.rainGain) {
+        this.rainGain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.15);
+      }
     }
   }
 
@@ -969,5 +978,182 @@ export class FarmAudio {
       osc.start(start);
       osc.stop(start + 0.36);
     });
+  }
+
+  private triggerNoiseBurst(
+    startTime: number,
+    durSec: number,
+    filterFreq: number,
+    filterQ: number,
+    gainPeak: number
+  ): void {
+    if (!this.ctx || !this.master) return;
+    const sampleCount = Math.max(16, Math.floor(this.ctx.sampleRate * durSec));
+    const buffer = this.ctx.createBuffer(1, sampleCount, this.ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < sampleCount; i++) {
+      const env = Math.exp(-i / (sampleCount * 0.42));
+      data[i] = (Math.random() * 2 - 1) * env;
+    }
+    const src = this.ctx.createBufferSource();
+    src.buffer = buffer;
+
+    const bp = this.ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(filterFreq, startTime);
+    bp.Q.value = filterQ;
+
+    const g = this.ctx.createGain();
+    const attackEnd = startTime + Math.min(0.004, durSec * 0.25);
+    g.gain.setValueAtTime(0.0008, startTime);
+    g.gain.linearRampToValueAtTime(gainPeak, attackEnd);
+    g.gain.exponentialRampToValueAtTime(0.0008, startTime + durSec);
+
+    src.connect(bp);
+    bp.connect(g);
+    g.connect(this.master);
+    src.start(startTime);
+    src.stop(startTime + durSec + 0.005);
+  }
+
+  private ensureRainNodes(): void {
+    if (this.rainGain || !this.ctx || !this.master) return;
+    const ctx = this.ctx;
+    const bufLen = ctx.sampleRate * 3;
+    const buf = ctx.createBuffer(1, bufLen, ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    let pink = 0;
+    for (let i = 0; i < bufLen; i++) {
+      const white = Math.random() * 2 - 1;
+      pink = (pink + 0.08 * white) / 1.08;
+      // Sparse soft raindrop patters blended over gentle broadband patter
+      const drop = Math.random() < 0.0045 ? (Math.random() * 2 - 1) * 0.65 : 0;
+      data[i] = pink * 2.1 + drop;
+    }
+    // Crossfade loop seam so continuous playback has no click
+    const fadeLen = Math.min(256, Math.floor(bufLen * 0.05));
+    for (let i = 0; i < fadeLen; i++) {
+      const w = i / fadeLen;
+      data[i] = data[i] * w + data[bufLen - fadeLen + i] * (1 - w);
+    }
+
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    src.loop = true;
+
+    const hp = ctx.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.value = 450;
+    hp.Q.value = 0.7;
+
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.value = 1100;
+    bp.Q.value = 0.65;
+
+    const gain = ctx.createGain();
+    gain.gain.value = 0;
+
+    src.connect(hp);
+    hp.connect(bp);
+    bp.connect(gain);
+    gain.connect(this.master);
+    src.start();
+
+    this.rainSrc = src;
+    this.rainGain = gain;
+  }
+
+  /** Warm, cozy 4-note ascending celesta/harp chime for landmark discoveries. */
+  public playDiscoveryChime(): void {
+    if (!this.started || !this.ctx || !this.master || !this.enabled) return;
+    const t = this.ctx.currentTime;
+    const notes: [number, number][] = [
+      [523.25, 0],
+      [659.25, 0.075],
+      [783.99, 0.15],
+      [1046.5, 0.24]
+    ];
+
+    for (const [freq, offset] of notes) {
+      const start = t + offset;
+
+      const triOsc = this.ctx.createOscillator();
+      const triGain = this.ctx.createGain();
+      triOsc.type = 'triangle';
+      triOsc.frequency.setValueAtTime(freq, start);
+      triGain.gain.setValueAtTime(0.0008, start);
+      triGain.gain.linearRampToValueAtTime(0.105, start + 0.018);
+      triGain.gain.exponentialRampToValueAtTime(0.0005, start + 0.75);
+      triOsc.connect(triGain);
+      triGain.connect(this.master);
+      triOsc.start(start);
+      triOsc.stop(start + 0.78);
+
+      const shimmerOsc = this.ctx.createOscillator();
+      const shimmerGain = this.ctx.createGain();
+      shimmerOsc.type = 'sine';
+      shimmerOsc.frequency.setValueAtTime(freq * 2, start);
+      shimmerGain.gain.setValueAtTime(0.0005, start);
+      shimmerGain.gain.linearRampToValueAtTime(0.035, start + 0.02);
+      shimmerGain.gain.exponentialRampToValueAtTime(0.0005, start + 0.52);
+      shimmerOsc.connect(shimmerGain);
+      shimmerGain.connect(this.master);
+      shimmerOsc.start(start);
+      shimmerOsc.stop(start + 0.55);
+    }
+  }
+
+  /** Crisp two-stage mechanical camera shutter click. */
+  public playCameraShutter(): void {
+    if (!this.started || !this.ctx || !this.master || !this.enabled) return;
+    const t = this.ctx.currentTime;
+    this.triggerNoiseBurst(t, 0.018, 2400, 1.6, 0.18);
+    this.triggerNoiseBurst(t + 0.045, 0.022, 1800, 1.4, 0.18);
+  }
+
+  /** Subtle rate-limited walking/jogging footstep audio per terrain surface. */
+  public playFootstep(surface: 'asphalt' | 'gravel' | 'grass' | 'mud' | 'water'): void {
+    if (!this.started || !this.ctx || !this.master || !this.enabled) return;
+    const now = performance.now();
+    if (now - this.lastFootstepTime < 180) return;
+    this.lastFootstepTime = now;
+
+    const t = this.ctx.currentTime;
+    if (surface === 'gravel') {
+      const freq = 1600 + Math.random() * 800;
+      this.triggerNoiseBurst(t, 0.045, freq, 1.5, 0.08);
+    } else if (surface === 'grass' || surface === 'mud') {
+      const freq = 550 * (0.94 + Math.random() * 0.12);
+      this.triggerNoiseBurst(t, 0.055, freq, 1.1, 0.065);
+    } else if (surface === 'water') {
+      this.triggerNoiseBurst(t, 0.07, 900, 1.2, 0.07);
+    } else {
+      // Asphalt: muted heel tap + faint high click
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(280, t);
+      osc.frequency.exponentialRampToValueAtTime(125, t + 0.03);
+      g.gain.setValueAtTime(0.0008, t);
+      g.gain.linearRampToValueAtTime(0.06, t + 0.004);
+      g.gain.exponentialRampToValueAtTime(0.0008, t + 0.03);
+      osc.connect(g);
+      g.connect(this.master);
+      osc.start(t);
+      osc.stop(t + 0.034);
+
+      this.triggerNoiseBurst(t, 0.018, 1200, 2.0, 0.025);
+    }
+  }
+
+  /** Smoothly drives the continuous Alpine rain-patter bed (intensity in 0..1). */
+  public setWeatherRain(intensity: number): void {
+    if (!this.started || !this.ctx || !this.master || !this.enabled) return;
+    this.ensureRainNodes();
+    if (!this.rainGain) return;
+    const clamped = Math.max(0, Math.min(1, intensity));
+    const t = this.ctx.currentTime;
+    this.rainGain.gain.setTargetAtTime(clamped * 0.14 * (this.ambienceEnabled ? 1 : 0), t, 0.35);
   }
 }

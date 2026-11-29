@@ -305,6 +305,7 @@
 
           <div class="pause-tabs">
             <button class="hud-btn pause-tab active-toggle" data-tab="settings">Settings</button>
+            <button class="hud-btn pause-tab" data-tab="landmarks">Landmarks ★</button>
             <button class="hud-btn pause-tab" data-tab="workshop">Workshop</button>
             <button class="hud-btn pause-tab" data-tab="controls">Controls</button>
             <button class="hud-btn pause-tab" data-tab="credits">Credits &amp; Data</button>
@@ -340,6 +341,7 @@
                 <button id="btn-hints" class="hud-btn active-toggle" title="Destination Hints [M]">Hints: On</button>
                 <button id="btn-sound" class="hud-btn" title="Toggle Audio">SFX: On</button>
                 <button id="btn-toggle-hud" class="hud-btn" title="Hide/Show Entire HUD [U]">HUD: Shown [U]</button>
+                <button id="btn-photo-snap" class="hud-btn" title="Save clean HUD-free Postcard Snapshot [F2]">📷 Postcard [F2]</button>
                 <button id="btn-mess" class="hud-btn accent" title="Spawn Extra Clutter Nearby">+ Clutter</button>
               </div>
             </div>
@@ -348,6 +350,14 @@
               <button id="btn-winch" class="hud-btn" title="Right Tipped Tractor [Backspace]">Recovery Winch [⌫]</button>
               <button id="btn-pause-reset-save" class="hud-btn accent">Reset Career Save</button>
             </div>
+          </div>
+
+          <div id="pause-pane-landmarks" class="pause-pane hidden">
+            <div class="workshop-header">
+              <span class="rebind-hint">Explore the 3.8 × 2.9 km Bavarian valley on Scorpion, Unimog, Bike, Foot, or Boat to discover all 14 landmarks!</span>
+              <span class="workshop-bank">Found: <strong id="landmarks-modal-count">0/14</strong></span>
+            </div>
+            <div id="landmarks-journal-grid" class="landmarks-grid"></div>
           </div>
 
           <div id="pause-pane-workshop" class="pause-pane hidden">
@@ -429,6 +439,7 @@
           <button id="btn-victory-close" class="hud-btn">Next Contract</button>
         </div>
       </div>
+      <div id="photo-flash" class="photo-flash hidden"></div>
     </div>
 
     <script type="module" src="/src/main.ts"></script>

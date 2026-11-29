@@ -118,8 +118,8 @@ const DISCOVERY_SPOTS: DiscoverySpot[] = [
     id: 'deer_forest_glade',
     title: 'Weipertshausen Woodland Glade',
     subtitle: 'Quiet spruce & oak canopy home to shy woodland roe deer',
-    x: 330,
-    z: -900,
+    x: 140,
+    z: -860,
     radius: 95,
     category: 'nature'
   },
@@ -136,9 +136,9 @@ const DISCOVERY_SPOTS: DiscoverySpot[] = [
     id: 'hofladen_stand',
     title: 'Bavarian Hofladen Farm Stand',
     subtitle: 'Self-service timber honesty stand stocked with fresh eggs & honey',
-    x: 542,
-    z: -720,
-    radius: 40,
+    x: 612,
+    z: -714,
+    radius: 42,
     category: 'farm'
   }
 ];

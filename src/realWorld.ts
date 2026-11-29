@@ -184,6 +184,179 @@ function createBavarianArchetypeTexture(
     }
   };
 
+  const drawStonePlinth = (y0: number, y1: number) => {
+    ctx.fillStyle = '#5f594f';
+    ctx.fillRect(0, y0, 256, y1 - y0);
+    // Stone water-table coping ledge + subtle shadow underneath
+    ctx.fillStyle = '#9e9688';
+    ctx.fillRect(0, y0, 256, 2);
+    ctx.fillStyle = 'rgba(26, 20, 14, 0.28)';
+    ctx.fillRect(0, y0 + 2, 256, 1.5);
+
+    const tones = ['#8b8376', '#7d7569', '#968d7f', '#726b60', '#847c71'];
+    const rowH = 7.5;
+    let row = 0;
+    for (let y = y0 + 3.5; y < y1; y += rowH) {
+      const h = Math.min(rowH - 1.5, y1 - y);
+      if (h <= 1) break;
+      const shift = (row % 2) * 13;
+      let x = -shift;
+      let col = 0;
+      while (x < 256) {
+        const w = 18 + (((row * 17 + col * 11) % 5) * 2.5);
+        const drawX = Math.max(0, x + 0.8);
+        const drawW = Math.min(256, x + w - 0.8) - drawX;
+        if (drawW > 1) {
+          ctx.fillStyle = tones[(row * 7 + col * 3) % tones.length];
+          ctx.fillRect(drawX, y, drawW, h);
+          ctx.fillStyle = 'rgba(255, 250, 240, 0.16)';
+          ctx.fillRect(drawX, y, drawW, 1);
+          ctx.fillStyle = 'rgba(28, 22, 16, 0.22)';
+          ctx.fillRect(drawX, y + h - 1, drawW, 1);
+        }
+        x += w;
+        col++;
+      }
+      row++;
+    }
+  };
+
+  const drawTimberFraming = (y0: number, y1: number, postXs: number[] = [], braceSpan = 20) => {
+    if (y0 === 0) {
+      // Carved horizontal eave-dentil shadow trim under the roofline (y = 0..8)
+      ctx.fillStyle = '#3b2211';
+      ctx.fillRect(0, 0, 256, 4.5);
+      ctx.fillStyle = 'rgba(16, 8, 3, 0.34)';
+      ctx.fillRect(0, 4.5, 256, 3.5);
+      for (let x = 2; x < 256; x += 8) {
+        ctx.fillStyle = '#5a361d';
+        ctx.fillRect(x, 2.5, 4, 3.8);
+        ctx.fillStyle = '#281509';
+        ctx.fillRect(x, 6.2, 4, 1.3);
+      }
+    }
+
+    const drawStrut = (x1: number, sy1: number, x2: number, sy2: number) => {
+      ctx.strokeStyle = '#3e2311';
+      ctx.lineWidth = 4.2;
+      ctx.beginPath();
+      ctx.moveTo(x1, sy1);
+      ctx.lineTo(x2, sy2);
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(128, 84, 46, 0.55)';
+      ctx.lineWidth = 1.1;
+      ctx.beginPath();
+      ctx.moveTo(x1, sy1 - 1.2);
+      ctx.lineTo(x2, sy2 - 1.2);
+      ctx.stroke();
+    };
+
+    const topAnchor = y0 + 5;
+    const botAnchor = y1 - 3;
+    // Corner diagonal knee-braces
+    drawStrut(5, topAnchor + braceSpan + 4, 5 + braceSpan, topAnchor);
+    drawStrut(251, topAnchor + braceSpan + 4, 251 - braceSpan, topAnchor);
+    drawStrut(5, botAnchor - braceSpan, 5 + braceSpan * 0.85, botAnchor);
+    drawStrut(251, botAnchor - braceSpan, 251 - braceSpan * 0.85, botAnchor);
+
+    // Corner posts
+    for (const px of [0, 249]) {
+      ctx.fillStyle = '#422614';
+      ctx.fillRect(px, y0, 7, y1 - y0);
+      ctx.fillStyle = 'rgba(132, 86, 46, 0.35)';
+      ctx.fillRect(px + 2, y0, 2, y1 - y0);
+    }
+
+    // Interior bay posts & compact Fachwerk struts
+    const midSpan = Math.min(14, braceSpan * 0.72);
+    for (const px of postXs) {
+      drawStrut(px, topAnchor + midSpan + 3, px - midSpan, topAnchor);
+      drawStrut(px, topAnchor + midSpan + 3, px + midSpan, topAnchor);
+      ctx.fillStyle = '#442815';
+      ctx.fillRect(px - 3, y0, 6, y1 - y0);
+      ctx.fillStyle = 'rgba(132, 86, 46, 0.32)';
+      ctx.fillRect(px - 1, y0, 2, y1 - y0);
+    }
+  };
+
+  const drawCottageDoor = (cx: number, topY: number, bottomY: number, lueftl = false) => {
+    const dw = 28;
+    const dh = bottomY - topY;
+    const lx = cx - dw * 0.5;
+    if (lueftl) {
+      ctx.fillStyle = 'rgba(186, 134, 72, 0.24)';
+      ctx.fillRect(lx - 9, topY - 10, dw + 18, dh + 10);
+      ctx.strokeStyle = '#9b5c34';
+      ctx.lineWidth = 2.2;
+      ctx.strokeRect(lx - 7, topY - 8, dw + 14, dh + 8);
+      ctx.fillStyle = '#3b6b8c';
+      ctx.beginPath();
+      ctx.moveTo(lx - 8, topY - 8);
+      ctx.quadraticCurveTo(cx, topY - 19, lx + dw + 8, topY - 8);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = '#d49a42';
+      ctx.beginPath();
+      ctx.arc(cx, topY - 11.5, 3, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    // Outer stone/plaster door surround
+    ctx.fillStyle = '#ebe4d6';
+    ctx.fillRect(lx - 3, topY - 2, dw + 6, dh + 2);
+    // Timber door leaf
+    ctx.fillStyle = '#5c3b20';
+    ctx.fillRect(lx, topY + 1, dw, dh - 2);
+    ctx.strokeStyle = '#331e0e';
+    ctx.lineWidth = 1.4;
+    ctx.strokeRect(lx + 0.7, topY + 1.7, dw - 1.4, dh - 3.4);
+    // Glazed upper transom window (aligns with emissive porch light)
+    ctx.fillStyle = '#324858';
+    ctx.fillRect(cx - 9, topY + 6, 18, 14);
+    ctx.fillStyle = 'rgba(255, 228, 168, 0.22)';
+    ctx.fillRect(cx - 8, topY + 7, 16, 6);
+    ctx.fillStyle = '#ebe4d6';
+    ctx.fillRect(cx - 0.8, topY + 6, 1.6, 14);
+    ctx.fillRect(cx - 9, topY + 12.2, 18, 1.6);
+    // Carved recessed timber panels
+    const panelTop = topY + 25;
+    const panelH = Math.max(12, bottomY - panelTop - 6);
+    for (const px of [cx - 10, cx + 2]) {
+      ctx.fillStyle = '#432814';
+      ctx.fillRect(px, panelTop, 8, panelH);
+      ctx.strokeStyle = '#734d2c';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(px + 0.5, panelTop + 0.5, 7, panelH - 1);
+      ctx.fillStyle = '#2e1a0b';
+      ctx.fillRect(px + 1.5, panelTop + 2, 5, panelH - 4);
+    }
+    // Brass handle dot + escutcheon plate
+    ctx.fillStyle = '#8c681c';
+    ctx.fillRect(cx + 10.2, topY + 34, 2, 4.5);
+    ctx.fillStyle = '#ecc252';
+    ctx.beginPath();
+    ctx.arc(cx + 11.2, topY + 36, 1.6, 0, Math.PI * 2);
+    ctx.fill();
+    // Stone threshold step
+    ctx.fillStyle = '#a39b8d';
+    ctx.fillRect(lx - 4, bottomY - 2, dw + 8, 3);
+    ctx.fillStyle = '#6c655a';
+    ctx.fillRect(lx - 4, bottomY + 1, dw + 8, 2.5);
+    // Tiny blue-and-white Bavarian house plaque next to the frame
+    const plx = lx + dw + 5;
+    const ply = topY + 18;
+    ctx.fillStyle = '#f5f7fa';
+    ctx.fillRect(plx, ply, 9, 7);
+    ctx.fillStyle = '#1f60ad';
+    ctx.fillRect(plx + 1, ply + 1, 7, 2.5);
+    ctx.fillStyle = '#2d76c8';
+    ctx.fillRect(plx + 1, ply + 3.5, 3.5, 2.5);
+    ctx.fillStyle = '#dce7f5';
+    ctx.fillRect(plx + 4.5, ply + 3.5, 3.5, 2.5);
+    ctx.strokeStyle = 'rgba(20, 30, 48, 0.45)';
+    ctx.lineWidth = 0.7;
+    ctx.strokeRect(plx, ply, 9, 7);
+  };
+
   const drawPlanks = (y0: number, y1: number, baseHex: string, vertical = false, step = 11) => {
     ctx.fillStyle = baseHex;
     ctx.fillRect(0, y0, 256, y1 - y0);
@@ -254,6 +427,11 @@ function createBavarianArchetypeTexture(
 
     if (opts.shutter) {
       const sw = 10;
+      // Soft drop shadows behind shutters (+2px offset)
+      ctx.fillStyle = 'rgba(0,0,0,0.22)';
+      ctx.fillRect(wx - hw - sw + 1, wy - hh + 1, sw, wh + 2);
+      ctx.fillRect(wx + hw + 3, wy - hh + 1, sw, wh + 2);
+
       ctx.fillStyle = opts.shutter;
       ctx.fillRect(wx - hw - sw - 1, wy - hh - 1, sw, wh + 2);
       ctx.fillRect(wx + hw + 1, wy - hh - 1, sw, wh + 2);
@@ -282,6 +460,34 @@ function createBavarianArchetypeTexture(
     // Subtle warm interior reflection
     ctx.fillStyle = 'rgba(255, 228, 168, 0.22)';
     ctx.fillRect(wx - hw + 2, wy - hh + 2, ww - 4, wh * 0.45);
+
+    if (!opts.modern) {
+      // Subtle interior sheer cream curtain pleats draped at top corners
+      ctx.fillStyle = 'rgba(255,250,238,0.28)';
+      ctx.beginPath();
+      ctx.moveTo(wx - hw + 0.5, wy - hh + 0.5);
+      ctx.lineTo(wx - hw + ww * 0.44, wy - hh + 0.5);
+      ctx.quadraticCurveTo(wx - hw + ww * 0.24, wy - hh + wh * 0.44, wx - hw + 0.5, wy - hh + wh * 0.62);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.beginPath();
+      ctx.moveTo(wx + hw - 0.5, wy - hh + 0.5);
+      ctx.lineTo(wx + hw - ww * 0.44, wy - hh + 0.5);
+      ctx.quadraticCurveTo(wx + hw - ww * 0.24, wy - hh + wh * 0.44, wx + hw - 0.5, wy - hh + wh * 0.62);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.strokeStyle = 'rgba(255,250,238,0.16)';
+      ctx.lineWidth = 0.8;
+      ctx.beginPath();
+      ctx.moveTo(wx - hw + ww * 0.16, wy - hh + 2);
+      ctx.lineTo(wx - hw + ww * 0.11, wy - hh + wh * 0.44);
+      ctx.moveTo(wx + hw - ww * 0.16, wy - hh + 2);
+      ctx.lineTo(wx + hw - ww * 0.11, wy - hh + wh * 0.44);
+      ctx.stroke();
+    }
+
     // Mullions
     ctx.fillStyle = opts.modern ? '#363b40' : '#f2ece0';
     ctx.fillRect(wx - 1, wy - hh, 2, wh);
@@ -293,28 +499,56 @@ function createBavarianArchetypeTexture(
     ctx.fillRect(wx - hw - 3, wy + hh + 1, ww + 6, 3.5);
 
     if (opts.flowers) {
-      ctx.fillStyle = '#523219';
+      // Richer multi-tone Bavarian geranium flowerboxes
+      ctx.fillStyle = '#4c2c16';
       ctx.fillRect(wx - hw - 2, wy + hh + 1, ww + 4, 6);
-      ctx.fillStyle = '#2c6430';
-      ctx.fillRect(wx - hw - 1, wy + hh - 2, ww + 2, 4);
-      ctx.fillStyle = '#d9322b';
-      ctx.fillRect(wx - hw + 2, wy + hh - 5, 4.5, 4.5);
-      ctx.fillRect(wx - 2, wy + hh - 6, 5, 4.5);
-      ctx.fillRect(wx + hw - 7, wy + hh - 5, 4.5, 4.5);
+      ctx.fillStyle = '#683f22';
+      ctx.fillRect(wx - hw - 2, wy + hh + 1, ww + 4, 1.5);
+      // Multi-tone deep leaf green foliage
+      ctx.fillStyle = '#205125';
+      ctx.fillRect(wx - hw - 1.5, wy + hh - 3, ww + 3, 4.5);
+      ctx.fillStyle = '#2f6c32';
+      for (let fx = wx - hw + 1; fx <= wx + hw - 2; fx += 5) {
+        ctx.beginPath();
+        ctx.arc(fx, wy + hh - 2.2, 2.8, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.fillStyle = '#3d803b';
+      for (let fx = wx - hw + 3.5; fx <= wx + hw - 3; fx += 6) {
+        ctx.beginPath();
+        ctx.arc(fx, wy + hh - 3.2, 2.1, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      // Red, coral-pink & white blossom dots
+      const blooms: [number, number, string, number][] = [
+        [wx - hw + 2.5, wy + hh - 4.2, '#d92f28', 2.0],
+        [wx - hw + 6.5, wy + hh - 5.2, '#f06e77', 1.7],
+        [wx - 3.5, wy + hh - 4.8, '#f8f3e8', 1.4],
+        [wx + 0.5, wy + hh - 5.4, '#d92f28', 2.1],
+        [wx + 4.8, wy + hh - 4.2, '#f06e77', 1.8],
+        [wx + hw - 5.5, wy + hh - 5.1, '#d92f28', 1.9],
+        [wx + hw - 2.2, wy + hh - 3.8, '#f8f3e8', 1.3]
+      ];
+      for (const [bx, by, col, r] of blooms) {
+        ctx.fillStyle = col;
+        ctx.beginPath();
+        ctx.arc(bx, by, r, 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
   };
 
   if (kind === 'einfirsthof') {
     // Upper story: Horizontal dark weathered Bavarian larch cladding; Lower story: Warm cream lime render
     drawPlanks(0, 126, '#6d4528', false, 10);
+    drawTimberFraming(0, 120, [128], 20);
     ctx.fillStyle = '#f3ecdc';
     ctx.fillRect(0, 126, 256, 102);
     addPlasterGrain(126, 228);
     // Carved timber floor belt beam (clean—no flat fake red flowers since real 3D balconies project out!)
     ctx.fillStyle = '#472a16';
     ctx.fillRect(0, 120, 256, 8);
-    ctx.fillStyle = '#827b6f';
-    ctx.fillRect(0, 228, 256, 28);
+    drawStonePlinth(228, 256);
     // Varied asymmetric window spacing (2 wide upstairs, 3 downstairs)
     drawWindow(64, 58, { w: 28, h: 36, shutter: '#264f33', flowers: false });
     drawWindow(192, 58, { w: 28, h: 36, shutter: '#264f33', flowers: false });
@@ -324,13 +558,13 @@ function createBavarianArchetypeTexture(
   } else if (kind === 'einfirsthof_b') {
     // Variant B: Vertical weathered larch upper + warm ochre-sand render lower + brown shutters!
     drawPlanks(0, 132, '#5e3c22', true, 12);
+    drawTimberFraming(0, 127, [88, 168], 16);
     ctx.fillStyle = '#eee1c6';
     ctx.fillRect(0, 132, 256, 98);
     addPlasterGrain(132, 230);
     ctx.fillStyle = '#442915';
     ctx.fillRect(0, 127, 256, 7);
-    ctx.fillStyle = '#787166';
-    ctx.fillRect(0, 230, 256, 26);
+    drawStonePlinth(228, 256);
     for (const wx of [48, 128, 208]) {
       drawWindow(wx, 62, { w: 24, h: 34, shutter: '#5a381d', flowers: false });
     }
@@ -338,10 +572,10 @@ function createBavarianArchetypeTexture(
     drawWindow(146, 176, { w: 26, h: 34, shutter: '#5a381d', flowers: false });
     // Arched timber front door on right
     ctx.fillStyle = '#53331b';
-    ctx.fillRect(202, 166, 28, 64);
+    ctx.fillRect(202, 166, 28, 62);
     ctx.strokeStyle = '#331d0e';
     ctx.lineWidth = 2;
-    ctx.strokeRect(202, 166, 28, 64);
+    ctx.strokeRect(202, 166, 28, 62);
   } else if (kind === 'lueftlmalerei') {
     // Authentic Upper Bavarian Lüftlmalerei painted townhouse / Bauernhaus!
     ctx.fillStyle = '#f6eedb';
@@ -365,15 +599,17 @@ function createBavarianArchetypeTexture(
       ctx.fillRect(0, y, qw, 18);
       ctx.fillRect(256 - qw, y, qw, 18);
     }
-    ctx.fillStyle = '#81796c';
-    ctx.fillRect(0, 228, 256, 28);
+    drawStonePlinth(228, 256);
     for (const wx of [54, 128, 202]) {
       drawWindow(wx, 66, { w: 24, h: 34, shutter: '#295738', flowers: true, lueftl: true });
-      drawWindow(wx, 170, { w: 24, h: 34, shutter: '#295738', flowers: false, lueftl: true });
     }
+    drawWindow(54, 170, { w: 24, h: 34, shutter: '#295738', flowers: false, lueftl: true });
+    drawWindow(202, 170, { w: 24, h: 34, shutter: '#295738', flowers: false, lueftl: true });
+    drawCottageDoor(128, 158, 228, true);
   } else if (kind === 'timber') {
     // Full warm honey-weathered Bavarian timber chalet / farmhouse!
     drawPlanks(0, 226, '#7e522e', false, 10);
+    drawTimberFraming(0, 118, [119], 19);
     ctx.fillStyle = '#7b7469';
     ctx.fillRect(0, 226, 256, 30);
     ctx.fillStyle = '#4a2c16';
@@ -387,14 +623,7 @@ function createBavarianArchetypeTexture(
     // Weathered vertical dark-brown rough-sawn timber Stadl with hayloft vent & stone lower foundation!
     drawPlanks(0, 212, '#5c3b22', true, 10);
     // Weathered fieldstone base masonry
-    ctx.fillStyle = '#736c62';
-    ctx.fillRect(0, 212, 256, 44);
-    for (let y = 216; y < 252; y += 10) {
-      for (let x = (y % 20 === 0 ? 0 : 12); x < 256; x += 26) {
-        ctx.fillStyle = (x + y) % 3 === 0 ? '#847c70' : '#655f55';
-        ctx.fillRect(x + 1, y, 22, 8);
-      }
-    }
+    drawStonePlinth(212, 256);
     // Timber cross-beams & gable ventilation slats
     ctx.fillStyle = '#3c2413';
     ctx.fillRect(0, 108, 256, 9);
@@ -457,26 +686,18 @@ function createBavarianArchetypeTexture(
   } else {
     // Traditional Bavarian pastel village house (base neutral warm-white so per-building pastel tints read richly!)
     ctx.fillStyle = '#f4efe2';
-    ctx.fillRect(0, 0, 256, 226);
-    addPlasterGrain(0, 226);
+    ctx.fillRect(0, 0, 256, 228);
+    addPlasterGrain(0, 228);
     ctx.fillStyle = '#53351d';
     ctx.fillRect(0, 0, 256, 12);
-    ctx.fillStyle = '#827b70';
-    ctx.fillRect(0, 226, 256, 30);
+    drawStonePlinth(228, 256);
     // Varied blue-grey & brown wooden shutters + classic front entry door!
     drawWindow(48, 58, { w: 24, h: 34, shutter: '#495f6e', flowers: true });
     drawWindow(128, 58, { w: 24, h: 34, shutter: '#495f6e', flowers: false });
     drawWindow(208, 58, { w: 24, h: 34, shutter: '#495f6e', flowers: true });
     drawWindow(48, 168, { w: 24, h: 34, shutter: '#495f6e', flowers: false });
     drawWindow(208, 168, { w: 24, h: 34, shutter: '#495f6e', flowers: false });
-    // Arched/framed village front door with stone steps
-    ctx.fillStyle = '#5c3b20';
-    ctx.fillRect(113, 158, 30, 68);
-    ctx.strokeStyle = '#ebe4d6';
-    ctx.lineWidth = 3;
-    ctx.strokeRect(113, 158, 30, 68);
-    ctx.fillStyle = '#324858';
-    ctx.fillRect(119, 165, 18, 14);
+    drawCottageDoor(128, 158, 228, false);
   }
 
   const tex = new THREE.CanvasTexture(c);
@@ -528,8 +749,13 @@ function createBavarianWindowEmissiveMap(
     litWindow(54, 66, 24, 34, false, '#ffd47e');
     litWindow(202, 66, 24, 34, false, '#f5bd5c');
     litWindow(54, 170, 24, 34, false, '#ffcb6b');
-    litWindow(128, 170, 24, 34, false, '#ffda8c');
     litWindow(202, 170, 24, 34, false, '#f7c162');
+    // Warm porch transom light over front door
+    ctx.fillStyle = '#ffda8c';
+    ctx.fillRect(120, 165, 16, 12);
+    ctx.fillStyle = '#000000';
+    ctx.fillRect(127.2, 165, 1.6, 12);
+    ctx.fillRect(120, 170.2, 16, 1.6);
   } else if (kind === 'timber') {
     litWindow(176, 56, 32, 34, false, '#ffd27a');
     litWindow(48, 170, 26, 34, false, '#f2b858');
@@ -602,24 +828,90 @@ function createSolarPanelTexture(): THREE.CanvasTexture {
 
 function createNeutralRoofTileTexture(): THREE.CanvasTexture {
   const c = document.createElement('canvas');
-  c.width = 256;
-  c.height = 256;
+  c.width = 512;
+  c.height = 512;
   const ctx = c.getContext('2d')!;
-  ctx.fillStyle = '#eae6e0';
-  ctx.fillRect(0, 0, 256, 256);
-  for (let y = 0; y < 256; y += 16) {
-    for (let x = 0; x < 256; x += 16) {
-      const v = 226 + (((x * 7 + y * 13) % 24) - 12);
-      ctx.fillStyle = `rgb(${v},${v - 2},${v - 5})`;
-      ctx.fillRect(x + 1, y + 1, 14, 13);
+  ctx.fillStyle = '#dad4cc';
+  ctx.fillRect(0, 0, 512, 512);
+
+  const tileW = 32;
+  const courseH = 16;
+  const cols = 16;
+  const rows = 32;
+
+  const traceBiberschwanz = (tx: number, ty: number, yOffset = 0) => {
+    const x0 = tx + 1.1;
+    const x1 = tx + tileW - 1.1;
+    const xc = tx + tileW * 0.5;
+    const yTop = ty + yOffset;
+    const yShoulder = ty + courseH - 1.5 + yOffset;
+    const yTip = ty + courseH + 7.5 + yOffset;
+    ctx.beginPath();
+    ctx.moveTo(x0, yTop);
+    ctx.lineTo(x1, yTop);
+    ctx.lineTo(x1, yShoulder);
+    ctx.quadraticCurveTo(xc, yTip, x0, yShoulder);
+    ctx.closePath();
+  };
+
+  for (let row = -1; row <= rows; row++) {
+    const wr = ((row % rows) + rows) % rows;
+    const shiftX = (wr % 2) * (tileW * 0.5);
+    const ty = row * courseH;
+
+    for (let col = -1; col <= cols; col++) {
+      const wc = ((col % cols) + cols) % cols;
+      const tx = col * tileW + shiftX;
+      const hash = ((wr * 37 + wc * 73 + wr * wc * 13) % 100);
+
+      // Soft bottom overlap shadow cast onto the lower course
+      traceBiberschwanz(tx, ty, 2.2);
+      ctx.fillStyle = 'rgba(28, 20, 14, 0.28)';
+      ctx.fill();
+
+      // Interlocking rounded Bavarian Biberschwanz clay tile body
+      traceBiberschwanz(tx, ty, 0);
+      const base = 224 + ((hash % 28) - 14);
+      const warm = (hash % 5) - 2;
+      ctx.fillStyle = `rgb(${Math.min(248, base + warm)}, ${Math.min(244, base - 3)}, ${Math.min(240, base - 7 - Math.max(0, warm))})`;
+      ctx.fill();
+
+      // Subtle edge seam & faint lip highlight
+      ctx.strokeStyle = 'rgba(42, 32, 24, 0.24)';
+      ctx.lineWidth = 1.0;
+      ctx.stroke();
+
+      // Subtle vertical clay grain & occasional organic weathering dapple
+      ctx.fillStyle = 'rgba(255, 252, 246, 0.16)';
+      ctx.fillRect(tx + 4, ty + 2, 3, courseH - 4);
+      if (hash % 7 === 0) {
+        ctx.fillStyle = 'rgba(104, 98, 86, 0.11)';
+        ctx.beginPath();
+        ctx.arc(tx + 9 + (hash % 14), ty + 6 + (hash % 8), 3.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      if (hash % 11 === 0) {
+        ctx.fillStyle = 'rgba(82, 86, 72, 0.10)';
+        ctx.beginPath();
+        ctx.arc(tx + 8 + ((hash * 3) % 15), ty + 11, 2.6, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Crisp bright bevel just above the rounded tail lip
+      ctx.strokeStyle = 'rgba(255, 252, 246, 0.22)';
+      ctx.lineWidth = 0.9;
+      ctx.beginPath();
+      ctx.moveTo(tx + 3, ty + courseH - 2);
+      ctx.quadraticCurveTo(tx + tileW * 0.5, ty + courseH + 5.8, tx + tileW - 3, ty + courseH - 2);
+      ctx.stroke();
     }
-    ctx.fillStyle = 'rgba(40,32,26,0.28)';
-    ctx.fillRect(0, y + 14, 256, 2);
   }
+
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
+  tex.anisotropy = 4;
   return tex;
 }
 
@@ -841,6 +1133,10 @@ export class RealMuensingWorld {
   public vignettes!: BavarianVignettes;
   public traffic!: BavarianTrafficSystem;
   private currentNightAmount = 0;
+  private lod2RoofMat: THREE.MeshStandardMaterial | null = null;
+  private roofSnowUniform = { value: 0 };
+  private heroRoofMats: { mat: THREE.MeshStandardMaterial; baseColor: THREE.Color }[] = [];
+  private readonly roofSnowColor = new THREE.Color(0xdfe8f2);
 
   private sailboats: { group: THREE.Group; basePos: THREE.Vector3; phase: number; driftAmp: number }[] = [];
   private pedestrians: Pedestrian[] = [];
@@ -919,6 +1215,18 @@ export class RealMuensingWorld {
     for (const pm of this.lampPoolMats) {
       pm.opacity = nightAmount * 0.42;
     }
+  }
+
+  public setSeason(snowAmount: number, autumnAmount: number): void {
+    this.roofSnowUniform.value = snowAmount;
+    if (this.lod2RoofMat) {
+      this.lod2RoofMat.roughness = 0.78 + snowAmount * 0.1;
+    }
+    for (const entry of this.heroRoofMats) {
+      entry.mat.color.copy(entry.baseColor).lerp(this.roofSnowColor, snowAmount * 0.72);
+    }
+    this.canopy?.setSeason(snowAmount, autumnAmount);
+    this.vignettes?.setSeason(snowAmount);
   }
 
   private addStaticBox(
@@ -1185,6 +1493,48 @@ export class RealMuensingWorld {
       return m;
     };
 
+    const lod2RoofMat = new THREE.MeshStandardMaterial({
+      map: createNeutralRoofTileTexture(),
+      vertexColors: true,
+      roughness: 0.78,
+      metalness: 0.06,
+      side: THREE.DoubleSide
+    });
+    lod2RoofMat.onBeforeCompile = (shader) => {
+      shader.uniforms.uRoofSnow = this.roofSnowUniform;
+      shader.vertexShader =
+        'varying vec3 vRoofWorldPos;\nvarying vec3 vRoofWorldNormal;\n' +
+        shader.vertexShader.replace(
+          '#include <begin_vertex>',
+          `#include <begin_vertex>
+          vRoofWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;
+          vRoofWorldNormal = normalize((modelMatrix * vec4(normal, 0.0)).xyz);`
+        );
+      shader.fragmentShader =
+        'uniform float uRoofSnow;\nvarying vec3 vRoofWorldPos;\nvarying vec3 vRoofWorldNormal;\n' +
+        shader.fragmentShader
+          .replace(
+            '#include <map_fragment>',
+            `#include <map_fragment>
+            float roofTileShade = diffuseColor.r;`
+          )
+          .replace(
+            '#include <color_fragment>',
+            `#include <color_fragment>
+            if (uRoofSnow > 0.01) {
+              float upFacing = smoothstep(0.16, 0.56, vRoofWorldNormal.y);
+              float drift = 0.5 + 0.5 * sin(vRoofWorldPos.x * 0.21 + vRoofWorldPos.z * 0.17) * cos(vRoofWorldPos.z * 0.29 - vRoofWorldPos.x * 0.13);
+              float sparkle = 0.96 + 0.06 * sin(vRoofWorldPos.x * 2.7 + vRoofWorldPos.z * 3.1);
+              float tileHint = mix(0.86, 1.02, smoothstep(0.56, 0.92, roofTileShade));
+              float snowBlend = clamp(uRoofSnow * upFacing * mix(0.76, 0.96, drift), 0.0, 0.96);
+              vec3 snowCol = vec3(0.88, 0.92, 0.97) * tileHint * sparkle;
+              diffuseColor.rgb = mix(diffuseColor.rgb, snowCol, snowBlend);
+            }`
+          );
+    };
+    lod2RoofMat.customProgramCacheKey = () => 'bavaria-lod2-roof-snow-v1';
+    this.lod2RoofMat = lod2RoofMat;
+
     const materials: THREE.MeshStandardMaterial[] = [
       // 0: Einfirsthof A (cream render lower + horizontal dark weathered larch upper)
       makeLitFacadeMat('einfirsthof', 0.86),
@@ -1213,13 +1563,7 @@ export class RealMuensingWorld {
       // 7: Newer Contemporary Detached Home (clean render + modern anthracite windows + larch wood accent)
       makeLitFacadeMat('detached', 0.84, 0.03),
       // 8: ALL Overhanging LoD2 Roofs — clay tile relief multiplied by each building's REAL DOP20-sampled RGB roof color!
-      new THREE.MeshStandardMaterial({
-        map: createNeutralRoofTileTexture(),
-        vertexColors: true,
-        roughness: 0.78,
-        metalness: 0.06,
-        side: THREE.DoubleSide
-      }),
+      lod2RoofMat,
       // 9: 3D Architectural Trim (projecting balconies, geranium boxes, chimneys, barn doors, overhanging roof fascia!)
       new THREE.MeshStandardMaterial({
         vertexColors: true,
@@ -1389,6 +1733,7 @@ export class RealMuensingWorld {
       const trimWhite = new THREE.MeshStandardMaterial({ color: 0xfbf7ee, roughness: 0.74 });
       const plinthStone = new THREE.MeshStandardMaterial({ color: 0xa69d8c, roughness: 0.92 });
       const tileRed = new THREE.MeshStandardMaterial({ map: tileTex, color: 0xc24f32, roughness: 0.76 });
+      this.heroRoofMats.push({ mat: tileRed, baseColor: tileRed.color.clone() });
       const verdigrisCopper = new THREE.MeshStandardMaterial({ color: 0x2f6a5a, roughness: 0.34, metalness: 0.46 });
       const gold = new THREE.MeshStandardMaterial({ color: 0xf0c240, roughness: 0.18, metalness: 0.9 });
       const oakMat = new THREE.MeshStandardMaterial({ color: 0x4b2e19, roughness: 0.84 });
@@ -1777,6 +2122,7 @@ export class RealMuensingWorld {
       });
       this.litFacadeMats.push(innMat);
       const innRoofMat = new THREE.MeshStandardMaterial({ map: tileTex, color: 0xaa4428, roughness: 0.78 });
+      this.heroRoofMats.push({ mat: innRoofMat, baseColor: innRoofMat.color.clone() });
       const darkWood = new THREE.MeshStandardMaterial({ color: 0x4b2e18, roughness: 0.88 });
       const plinthStone = new THREE.MeshStandardMaterial({ color: 0xaba292, roughness: 0.92 });
       const flowerMat = new THREE.MeshStandardMaterial({ color: 0xc9312a, roughness: 0.82 });
@@ -1961,6 +2307,7 @@ export class RealMuensingWorld {
       const trimCream = new THREE.MeshStandardMaterial({ color: 0xfaf2e1, roughness: 0.78 });
       const plinthStone = new THREE.MeshStandardMaterial({ color: 0xc2b7a2, roughness: 0.9 });
       const tileRed = new THREE.MeshStandardMaterial({ map: tileTex, color: 0xb4482c, roughness: 0.78 });
+      this.heroRoofMats.push({ mat: tileRed, baseColor: tileRed.color.clone() });
       const verdigrisCopper = new THREE.MeshStandardMaterial({ color: 0x3b7660, roughness: 0.36, metalness: 0.48 });
       const gold = new THREE.MeshStandardMaterial({ color: 0xebbf42, roughness: 0.22, metalness: 0.88 });
       const winGlass = new THREE.MeshStandardMaterial({ color: 0x253749, roughness: 0.2, metalness: 0.45 });

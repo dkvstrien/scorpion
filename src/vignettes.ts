@@ -182,8 +182,8 @@ class WorldClearanceIndex {
         z: b.z,
         hw: b.w * 0.5,
         hd: b.d * 0.5,
-        cos: Math.cos(-b.rot),
-        sin: Math.sin(-b.rot),
+        cos: Math.cos(b.rot),
+        sin: Math.sin(b.rot),
       };
       const rad = Math.hypot(obb.hw, obb.hd) + 12;
       const minCX = Math.floor((b.x - rad) / BLDG_GRID_CELL);
@@ -289,7 +289,8 @@ class WorldClearanceIndex {
 
   public isYardClear(x: number, z: number, strictCoopPads = false): boolean {
     if (Math.abs(x - FARM_YARD_CENTER.x) < 25 && Math.abs(z - FARM_YARD_CENTER.z) < 23) return false;
-    if (Math.hypot(x - DAIRY_BARN_CENTER.x, z - DAIRY_BARN_CENTER.z) < 25) return false;
+    // Exclude full Dairy Barn + SW milk wing + NE grain silos + East apron + NW slurry tanks!
+    if (x >= 522 && x <= 604 && z >= -786 && z <= -706) return false;
     if (Math.abs(x - 165) < 34 && Math.abs(z - 622) < 34) return false;
 
     if (strictCoopPads) {
@@ -1440,7 +1441,7 @@ export class BavarianVignettes {
     const centers: [number, number][] = [
       [-355, 865], // Wimpasing
       [1515, 970], // East Münsing
-      [535, -790], // Weipertshausen
+      [505, -812], // Weipertshausen hillside (clear of Dairy Barn & NW slurry tanks!)
     ];
 
     const trees: { x: number; y: number; z: number; rot: number; scale: number; isPear: boolean }[] = [];

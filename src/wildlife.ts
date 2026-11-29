@@ -1670,9 +1670,9 @@ export class BavarianWildlife {
       d.headPitch += (targetPitch - d.headPitch) * Math.min(1, dt * 7.0);
       d.headYaw += (targetYaw - d.headYaw) * Math.min(1, dt * 5.0);
 
-      // Neck base pivot at local (0, 0.88, 0.36) pitched with body
-      const neckZ = 0.36 * Math.cos(bodyPitch) - 0.88 * Math.sin(bodyPitch);
-      const neckY = 0.36 * Math.sin(bodyPitch) + 0.88 * Math.cos(bodyPitch);
+      // Neck base pivot at local (0, 0.88, 0.36) pitched with body (+X rotation)
+      const neckZ = 0.36 * Math.cos(bodyPitch) + 0.88 * Math.sin(bodyPitch);
+      const neckY = 0.88 * Math.cos(bodyPitch) - 0.36 * Math.sin(bodyPitch);
       const hx = d.x + Math.sin(d.heading) * neckZ * d.scale;
       const hz = d.z + Math.cos(d.heading) * neckZ * d.scale;
 

@@ -235,6 +235,7 @@ class ScorpionGame {
   private hintsOn = true;
   private contractCompletedThisRun = new Set<string>();
   private churchBellTimer = 16;
+  private footstepTimer = 0;
   private saveTimer = 0;
 
   // Camera state
@@ -943,25 +944,112 @@ class ScorpionGame {
     this.refreshCareerUI();
   }
 
-  private setPaused(next: boolean, tab?: 'settings' | 'workshop' | 'controls' | 'credits'): void {
+  private setPaused(next: boolean, tab?: 'settings' | 'landmarks' | 'workshop' | 'controls' | 'credits'): void {
     if (!this.started) return;
     this.paused = next;
     if (!next) this.listeningBindAction = null;
     this.pauseOverlay.classList.toggle('hidden', !next);
     if (next) {
       this.renderWorkshopUI();
+      this.renderLandmarksUI();
       if (tab) this.showPauseTab(tab);
     }
   }
 
-  private showPauseTab(tab: 'settings' | 'workshop' | 'controls' | 'credits'): void {
+  private showPauseTab(tab: 'settings' | 'landmarks' | 'workshop' | 'controls' | 'credits'): void {
     const tabs = document.querySelectorAll<HTMLButtonElement>('.pause-tab');
     tabs.forEach((b) => b.classList.toggle('active-toggle', b.dataset.tab === tab));
     document.getElementById('pause-pane-settings')!.classList.toggle('hidden', tab !== 'settings');
+    document.getElementById('pause-pane-landmarks')!.classList.toggle('hidden', tab !== 'landmarks');
     document.getElementById('pause-pane-workshop')!.classList.toggle('hidden', tab !== 'workshop');
     document.getElementById('pause-pane-controls')!.classList.toggle('hidden', tab !== 'controls');
     document.getElementById('pause-pane-credits')!.classList.toggle('hidden', tab !== 'credits');
     if (tab === 'workshop') this.renderWorkshopUI();
+    if (tab === 'landmarks') this.renderLandmarksUI();
+  }
+
+  private renderLandmarksUI(): void {
+    const grid = document.getElementById('landmarks-journal-grid');
+    const countEl = document.getElementById('landmarks-modal-count');
+    const { found, total } = this.discoveries.getCount();
+    if (countEl) countEl.textContent = `${found}/${total}`;
+    if (!grid) return;
+    grid.innerHTML = '';
+
+    const catClue: Record<string, string> = {
+      village: 'Explore the historic village streets of Münsing & Weipertshausen...',
+      farm: 'Check working Bavarian farmyards, silos & rural country lanes...',
+      lake: 'Head west down to Ammerland & Starnberger See shoreline...',
+      nature: 'Wander off the main roads into alpine pastures & forest glades...'
+    };
+
+    for (const spot of this.discoveries.spots) {
+      const isFound = this.discoveries.isDiscovered(spot.id);
+      const card = document.createElement('div');
+      card.className = `landmark-card${isFound ? ' found' : ''}`;
+      const info = document.createElement('div');
+      info.className = 'landmark-info';
+      const cat = document.createElement('span');
+      cat.className = 'landmark-cat';
+      cat.textContent = isFound ? `★ ${spot.category}` : `○ ${spot.category}`;
+      const title = document.createElement('div');
+      title.className = 'landmark-title';
+      title.textContent = isFound ? spot.title : 'Undiscovered Landmark';
+      const sub = document.createElement('div');
+      sub.className = 'landmark-sub';
+      sub.textContent = isFound ? spot.subtitle : catClue[spot.category] ?? 'Explore the Bavarian valley...';
+      info.append(cat, title, sub);
+      card.appendChild(info);
+
+      if (isFound) {
+        const visitBtn = document.createElement('button');
+        visitBtn.className = 'hud-btn small-btn';
+        visitBtn.textContent = 'Visit';
+        visitBtn.addEventListener('click', () => {
+          this.setPaused(false);
+          if (spot.id === 'starnberger_see_open') {
+            this.switchVehicleMode('boat', false);
+            this.vehicles.teleportActive(spot.x, spot.z, Math.PI * 0.5);
+          } else {
+            if (this.vehicles.mode === 'boat') this.switchVehicleMode('unimog', false);
+            if (this.vehicles.mode === 'scorpion') {
+              this.tractor.teleportTo(spot.x, spot.z + 10, 0);
+            } else {
+              this.vehicles.teleportActive(spot.x, spot.z + 10, 0);
+            }
+          }
+          this.snapCameraToTractor();
+          this.showToast(`Traveling to ${spot.title}`);
+        });
+        card.appendChild(visitBtn);
+      }
+      grid.appendChild(card);
+    }
+  }
+
+  private capturePostcard(): void {
+    this.audio.playCameraShutter();
+    const flash = document.getElementById('photo-flash');
+    if (flash) {
+      flash.classList.remove('hidden');
+      flash.style.animation = 'none';
+      void flash.offsetWidth;
+      flash.style.animation = '';
+      setTimeout(() => flash.classList.add('hidden'), 380);
+    }
+    // Render a crisp WebGL frame and download clean HUD-free PNG postcard!
+    this.renderer.render(this.scene, this.camera);
+    try {
+      const dataUrl = this.renderer.domElement.toDataURL('image/png');
+      const a = document.createElement('a');
+      const locSlug = this.getCurrentLocationName().toLowerCase().replace(/[^a-z0-9]+/g, '-');
+      a.download = `bavaria-${locSlug}-${this.weather.preset}.png`;
+      a.href = dataUrl;
+      a.click();
+      this.showToast(`📷 Postcard saved (${this.getCurrentLocationName()})!`);
+    } catch {
+      this.showToast('📷 Snapshot captured!');
+    }
   }
 
   private refreshCareerUI(): void {
@@ -1127,8 +1215,8 @@ class ScorpionGame {
     }
     if (wx) {
       this.farm.setTerrainSeason(wx.snowAmount, wx.autumnAmount, wx.wetness);
-      this.realWorld.canopy?.setSeason(wx.snowAmount, wx.autumnAmount);
-      this.realWorld.vignettes?.setSeason(wx.snowAmount);
+      this.realWorld.setSeason(wx.snowAmount, wx.autumnAmount);
+      this.audio.setWeatherRain(wx.wetness);
       this.btnWeather.textContent = wx.label;
       this.btnPauseWeather.textContent = wx.label;
     }
@@ -1526,6 +1614,9 @@ class ScorpionGame {
         this.cycleCamera();
       } else if (e.code === 'KeyY') {
         this.cycleWeatherPreset();
+      } else if (e.code === 'F2') {
+        e.preventDefault();
+        this.capturePostcard();
       } else if (e.code === kb.hideHud || e.code === 'F1') {
         e.preventDefault();
         this.toggleHudVisibility();
@@ -1583,10 +1674,18 @@ class ScorpionGame {
     document.getElementById('btn-help')!.addEventListener('click', () => {
       this.setPaused(!this.paused, 'settings');
     });
+    this.discoveryBadgeEl.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.setPaused(true, 'landmarks');
+    });
+    document.getElementById('btn-photo-snap')?.addEventListener('click', () => {
+      this.setPaused(false);
+      setTimeout(() => this.capturePostcard(), 60);
+    });
     document.getElementById('btn-pause-resume')!.addEventListener('click', () => this.setPaused(false));
     document.querySelectorAll<HTMLButtonElement>('.pause-tab').forEach((btn) => {
       btn.addEventListener('click', () => {
-        this.showPauseTab((btn.dataset.tab as 'settings' | 'workshop' | 'controls' | 'credits') ?? 'settings');
+        this.showPauseTab((btn.dataset.tab as 'settings' | 'landmarks' | 'workshop' | 'controls' | 'credits') ?? 'settings');
       });
     });
     (document.getElementById('set-quality') as HTMLSelectElement).addEventListener('change', (e) => {
@@ -2459,7 +2558,12 @@ class ScorpionGame {
           ];
     const activePos = this.vehicles.getActivePosition(this.tractor.position);
     const activeHeading = this.vehicles.getActiveHeading(this.tractor.heading);
-    this.minimap.render(activePos, activeHeading, carDots, markers, this.elapsed);
+    const discoveryPips = this.discoveries.spots.map((s) => ({
+      x: s.x,
+      z: s.z,
+      found: this.discoveries.isDiscovered(s.id)
+    }));
+    this.minimap.render(activePos, activeHeading, carDots, markers, this.elapsed, discoveryPips);
   }
 
   private updateCamera(dt: number): void {
@@ -2736,8 +2840,17 @@ class ScorpionGame {
       if (foundSpot) {
         const { found, total } = this.discoveries.getCount();
         this.refreshDiscoveryUI();
-        this.audio.playBikeBell();
+        this.audio.playDiscoveryChime();
         this.showToast(`★ Discovered (${found}/${total}): ${foundSpot.title} — ${foundSpot.subtitle}`, 'trick');
+      }
+      if (this.vehicles.mode === 'foot' && Math.abs(activeSpeed) > 0.65) {
+        this.footstepTimer -= dt * Math.min(2.2, Math.abs(activeSpeed) / 2.2);
+        if (this.footstepTimer <= 0) {
+          this.footstepTimer = 0.42;
+          this.audio.playFootstep(getSurfaceType(activePos.x, activePos.z));
+        }
+      } else {
+        this.footstepTimer = 0.12;
       }
     }
 

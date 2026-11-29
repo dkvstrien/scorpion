@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {
   FARM_YARD_CENTER,
   getShorelineX,
@@ -9,6 +10,37 @@ import {
   WATER_LEVEL
 } from './terrain';
 import { createBarnWoodTexture, createDeutschePostTexture, createHayTexture } from './textures';
+
+function makeMergedGeometry(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
+  const nonIndexed = parts.map((p) => (p.index ? p.toNonIndexed() : p));
+  const merged = mergeGeometries(nonIndexed, false);
+  for (const g of nonIndexed) g.dispose();
+  for (const p of parts) p.dispose();
+  return merged ?? new THREE.BufferGeometry();
+}
+
+function transformGeoPart(
+  geo: THREE.BufferGeometry,
+  x = 0,
+  y = 0,
+  z = 0,
+  rx = 0,
+  ry = 0,
+  rz = 0,
+  sx = 1,
+  sy = 1,
+  sz = 1
+): THREE.BufferGeometry {
+  const g = geo.index ? geo.toNonIndexed() : geo.clone();
+  geo.dispose();
+  const mat = new THREE.Matrix4().compose(
+    new THREE.Vector3(x, y, z),
+    new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz)),
+    new THREE.Vector3(sx, sy, sz)
+  );
+  g.applyMatrix4(mat);
+  return g;
+}
 
 function makeCropCardTexture(kind: 'maize' | 'wheat'): THREE.CanvasTexture {
   const c = document.createElement('canvas');
@@ -204,9 +236,41 @@ export function buildBavarianWorldDetails(scene: THREE.Scene): void {
     }
     return Math.sqrt(bestSq);
   };
+  const streamSegs: [number, number, number, number][] = [];
+  for (const s of OSM_DATA.streams) {
+    for (let i = 0; i < s.pts.length - 1; i++) {
+      streamSegs.push([s.pts[i][0], s.pts[i][1], s.pts[i + 1][0], s.pts[i + 1][1]]);
+    }
+  }
   const distToPavedRoad = (px: number, pz: number): number => distToSegs(pavedSegs, px, pz);
   const distToTrack = (px: number, pz: number): number => distToSegs(trackSegs, px, pz);
+  const distToStream = (px: number, pz: number): number =>
+    streamSegs.length > 0 ? distToSegs(streamSegs, px, pz) : Infinity;
   const isNearDemoSite = (px: number, pz: number, r = 38): boolean => Math.hypot(px - 165, pz - 620) < r;
+  const isClearBuildingAndHero = (px: number, pz: number, pad = 3.2): boolean => {
+    if (Math.abs(px - FARM_YARD_CENTER.x) < 38 && Math.abs(pz - FARM_YARD_CENTER.z) < 36) return false;
+    if (Math.abs(px - 585) < 64 && Math.abs(pz + 742) < 58) return false;
+    if (Math.hypot(px + 262, pz - 399) < 34 || Math.hypot(px - REAL_SPOTS.ried.x, pz - REAL_SPOTS.ried.z) < 28) {
+      return false;
+    }
+    if (Math.hypot(px - 1582, pz - 908) < 34 || Math.hypot(px - REAL_SPOTS.edeka.x, pz - REAL_SPOTS.edeka.z) < 34) {
+      return false;
+    }
+    if (Math.hypot(px - REAL_SPOTS.muensingChurch.x, pz - REAL_SPOTS.muensingChurch.z) < 42) return false;
+    if (Math.hypot(px - REAL_SPOTS.muensingAltwirt.x, pz - REAL_SPOTS.muensingAltwirt.z) < 38) return false;
+    if (Math.hypot(px + 1050, pz - 848) < 55) return false;
+    if (isNearDemoSite(px, pz, 38)) return false;
+    for (const b of OSM_DATA.buildings) {
+      const cos = Math.cos(-b.rot);
+      const sin = Math.sin(-b.rot);
+      const dx = px - b.x;
+      const dz = pz - b.z;
+      const lx = Math.abs(dx * cos - dz * sin) - b.w * 0.5;
+      const lz = Math.abs(dx * sin + dz * cos) - b.d * 0.5;
+      if (Math.hypot(Math.max(0, lx), Math.max(0, lz)) < pad) return false;
+    }
+    return true;
+  };
   const isClearFieldSpot = (px: number, pz: number, minPaved = 10.5, minTrack = 5.5): boolean => {
     if (px < getShorelineX(pz) + 12) return false;
     if (getTerrainHeight(px, pz) < WATER_LEVEL + 1.0) return false;
@@ -1699,4 +1763,272 @@ export function buildBavarianWorldDetails(scene: THREE.Scene): void {
     cg.rotation.y = rot;
     scene.add(cg);
   });
+
+  // === 13. BAVARIAN MILCHBANKERL (ROADSIDE WOODEN MILK CAN STANDS WITH GALVANIZED CHURNS) ===
+  const snapRoadsideSpot = (
+    ax: number,
+    az: number,
+    preferTrack = false
+  ): { x: number; z: number; rot: number } | null => {
+    const segs = preferTrack ? trackSegs : pavedSegs;
+    const offsets = preferTrack ? [4.6, 5.2, 6.0] : [6.4, 7.0, 7.8];
+    let best: { x: number; z: number; rot: number; score: number } | null = null;
+    for (const [x1, z1, x2, z2] of segs) {
+      const dx = x2 - x1;
+      const dz = z2 - z1;
+      const lenSq = dx * dx + dz * dz;
+      if (lenSq < 4) continue;
+      const t = Math.max(0, Math.min(1, ((ax - x1) * dx + (az - z1) * dz) / lenSq));
+      const cx = x1 + dx * t;
+      const cz = z1 + dz * t;
+      if (Math.hypot(cx - ax, cz - az) > 90) continue;
+      const len = Math.sqrt(lenSq);
+      const nx = -dz / len;
+      const nz = dx / len;
+      for (const off of offsets) {
+        for (const side of [1, -1]) {
+          const px = cx + nx * side * off;
+          const pz = cz + nz * side * off;
+          if (px < getShorelineX(pz) + 12) continue;
+          if (getTerrainHeight(px, pz) < WATER_LEVEL + 1.0) continue;
+          if (distToPavedRoad(px, pz) < 6.0) continue;
+          if (distToTrack(px, pz) < 4.2) continue;
+          if (distToStream(px, pz) < 6.0) continue;
+          if (!isClearBuildingAndHero(px, pz, 3.2)) continue;
+          const score = Math.hypot(px - ax, pz - az) + off * 0.15;
+          if (!best || score < best.score) {
+            best = { x: px, z: pz, rot: Math.atan2(cx - px, cz - pz), score };
+          }
+        }
+      }
+    }
+    return best ? { x: best.x, z: best.z, rot: best.rot } : null;
+  };
+
+  const milchAnchors: { ax: number; az: number; preferTrack: boolean; cans: 2 | 3 }[] = [
+    { ax: -288, az: 850, preferTrack: false, cans: 3 }, // Wimpasing rural farm entrance
+    { ax: 506, az: -1125, preferTrack: false, cans: 2 }, // Weipertshausen northern farm entrance
+    { ax: -235, az: 477, preferTrack: false, cans: 3 }, // Ried lane farm entrance
+    { ax: 11, az: 1122, preferTrack: false, cans: 2 }, // Münsinger Straße rural farmstead entrance
+    { ax: 1581, az: 790, preferTrack: false, cans: 3 }, // Höhenrainer Straße farm entrance
+    { ax: 486, az: -764, preferTrack: true, cans: 3 } // Dairy Barn rural lane entrance
+  ];
+  const milchStands: { x: number; z: number; rot: number; cans: 2 | 3 }[] = [];
+  for (const a of milchAnchors) {
+    const snapped = snapRoadsideSpot(a.ax, a.az, a.preferTrack);
+    if (snapped) milchStands.push({ ...snapped, cans: a.cans });
+  }
+
+  if (milchStands.length > 0) {
+    // Draw call 1: 1.4 m x 0.7 m x 0.82 m tall slatted Bavarian wooden platform on 4 sturdy timber legs
+    const standParts: THREE.BufferGeometry[] = [];
+    for (const lx of [-0.58, 0.58]) {
+      for (const lz of [-0.25, 0.25]) {
+        standParts.push(transformGeoPart(new THREE.BoxGeometry(0.09, 0.96, 0.09), lx, 0.30, lz));
+      }
+      standParts.push(transformGeoPart(new THREE.BoxGeometry(0.06, 0.07, 0.50), lx, 0.24, 0));
+    }
+    for (const az of [-0.25, 0.25]) {
+      standParts.push(transformGeoPart(new THREE.BoxGeometry(1.26, 0.08, 0.06), 0, 0.72, az));
+    }
+    for (const sz of [-0.24, -0.08, 0.08, 0.24]) {
+      standParts.push(transformGeoPart(new THREE.BoxGeometry(1.40, 0.045, 0.145), 0, 0.7975, sz));
+    }
+    const standGeo = makeMergedGeometry(standParts);
+    const standWoodMat = new THREE.MeshStandardMaterial({ color: 0x7d5735, roughness: 0.9 });
+    const standInst = new THREE.InstancedMesh(standGeo, standWoodMat, milchStands.length);
+    standInst.castShadow = true;
+    standInst.receiveShadow = true;
+
+    // Draw call 2: Gleaming galvanized silver milk churns (Milchkannen)
+    const churnParts: THREE.BufferGeometry[] = [
+      transformGeoPart(new THREE.CylinderGeometry(0.155, 0.16, 0.05, 12), 0, 0.025, 0),
+      transformGeoPart(new THREE.CylinderGeometry(0.145, 0.155, 0.33, 12), 0, 0.215, 0),
+      transformGeoPart(new THREE.CylinderGeometry(0.094, 0.145, 0.09, 12), 0, 0.425, 0),
+      transformGeoPart(new THREE.CylinderGeometry(0.094, 0.094, 0.07, 12), 0, 0.505, 0),
+      transformGeoPart(new THREE.CylinderGeometry(0.08, 0.105, 0.04, 12), 0, 0.56, 0),
+      transformGeoPart(new THREE.SphereGeometry(0.082, 12, 6, 0, Math.PI * 2, 0, Math.PI * 0.5), 0, 0.58, 0),
+      transformGeoPart(new THREE.CylinderGeometry(0.02, 0.026, 0.028, 8), 0, 0.665, 0),
+      transformGeoPart(new THREE.TorusGeometry(0.045, 0.011, 6, 10, Math.PI), -0.142, 0.40, 0, 0, 0, Math.PI * 0.5),
+      transformGeoPart(new THREE.TorusGeometry(0.045, 0.011, 6, 10, Math.PI), 0.142, 0.40, 0, 0, 0, -Math.PI * 0.5)
+    ];
+    const churnGeo = makeMergedGeometry(churnParts);
+    const galvMetalMat = new THREE.MeshStandardMaterial({ color: 0xd4dce2, roughness: 0.28, metalness: 0.82 });
+
+    // Draw call 3: Neck collar & front lid clasp trim
+    const churnTrimParts: THREE.BufferGeometry[] = [
+      transformGeoPart(new THREE.CylinderGeometry(0.098, 0.098, 0.026, 12), 0, 0.49, 0),
+      transformGeoPart(new THREE.BoxGeometry(0.038, 0.065, 0.024), 0, 0.535, 0.096)
+    ];
+    const churnTrimGeo = makeMergedGeometry(churnTrimParts);
+    const churnTrimMat = new THREE.MeshStandardMaterial({ color: 0x9c8652, roughness: 0.42, metalness: 0.68 });
+
+    const churnPlacements: { x: number; y: number; z: number; rotY: number; tint: number }[] = [];
+    milchStands.forEach((st, idx) => {
+      const gy = getTerrainHeight(st.x, st.z);
+      dummy.position.set(st.x, gy, st.z);
+      dummy.rotation.set(0, st.rot, 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      standInst.setMatrixAt(idx, dummy.matrix);
+
+      const xSlots = st.cans === 3 ? [-0.42, 0, 0.42] : [-0.24, 0.24];
+      const cos = Math.cos(st.rot);
+      const sin = Math.sin(st.rot);
+      xSlots.forEach((lx, cIdx) => {
+        const lz = ((idx + cIdx) % 2 === 0 ? 1 : -1) * 0.03;
+        const wx = st.x + lx * cos + lz * sin;
+        const wz = st.z - lx * sin + lz * cos;
+        churnPlacements.push({
+          x: wx,
+          y: gy + 0.82,
+          z: wz,
+          rotY: st.rot + ((idx * 3 + cIdx * 5) % 7 - 3) * 0.14,
+          tint: (idx + cIdx) % 3 === 0 ? 0xffffff : (idx + cIdx) % 3 === 1 ? 0xf0f4f8 : 0xe4eaef
+        });
+      });
+    });
+    standInst.instanceMatrix.needsUpdate = true;
+    scene.add(standInst);
+
+    const churnInst = new THREE.InstancedMesh(churnGeo, galvMetalMat, churnPlacements.length);
+    const churnTrimInst = new THREE.InstancedMesh(churnTrimGeo, churnTrimMat, churnPlacements.length);
+    churnInst.castShadow = true;
+    churnPlacements.forEach((ch, idx) => {
+      dummy.position.set(ch.x, ch.y, ch.z);
+      dummy.rotation.set(0, ch.rotY, 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      churnInst.setMatrixAt(idx, dummy.matrix);
+      churnTrimInst.setMatrixAt(idx, dummy.matrix);
+      col.setHex(ch.tint);
+      churnInst.setColorAt(idx, col);
+    });
+    churnInst.instanceMatrix.needsUpdate = true;
+    if (churnInst.instanceColor) churnInst.instanceColor.needsUpdate = true;
+    churnTrimInst.instanceMatrix.needsUpdate = true;
+    scene.add(churnInst, churnTrimInst);
+  }
+
+  // === 14. SCENIC BAVARIAN WEGKREUZE (3.2 M CARVED TIMBER WAYSIDE CROSSES WITH SHINGLED HOODS) ===
+  const wegkreuzCandidates: [number, number, number][] = [
+    [480, -1110, 1.904], // Weipertshausen ridge
+    [750, 590, 0.783], // Münsing–Ried hill crest
+    [-925, 1030, -1.57], // Ammerland lakeside overlook
+    [-370, 700, -1.849], // Wimpasing meadow rise
+    [1650, 620, -1.794] // East Münsing field edge
+  ];
+  const validWegkreuze = wegkreuzCandidates.filter(
+    ([wx, wz]) =>
+      wx >= getShorelineX(wz) + 12 &&
+      getTerrainHeight(wx, wz) >= WATER_LEVEL + 1.0 &&
+      distToPavedRoad(wx, wz) >= 5.8 &&
+      distToTrack(wx, wz) >= 4.0 &&
+      distToStream(wx, wz) >= 6.0 &&
+      isClearBuildingAndHero(wx, wz, 4.0)
+  );
+
+  if (validWegkreuze.length > 0) {
+    // Dark weathered larch timber cross (3.2 m tall apex) + knee braces + bargeboards
+    const crossTimberGeo = makeMergedGeometry([
+      transformGeoPart(new THREE.BoxGeometry(0.20, 2.86, 0.18), 0, 1.69, 0),
+      transformGeoPart(new THREE.BoxGeometry(1.38, 0.18, 0.16), 0, 2.38, 0),
+      transformGeoPart(new THREE.BoxGeometry(0.08, 0.42, 0.08), -0.24, 2.16, 0, 0, 0, 0.78),
+      transformGeoPart(new THREE.BoxGeometry(0.08, 0.42, 0.08), 0.24, 2.16, 0, 0, 0, -0.78),
+      transformGeoPart(new THREE.BoxGeometry(0.96, 0.07, 0.07), -0.42, 2.93, 0, 0, 0, 0.48),
+      transformGeoPart(new THREE.BoxGeometry(0.96, 0.07, 0.07), 0.42, 2.93, 0, 0, 0, -0.48)
+    ]);
+    const crossTimberMat = new THREE.MeshStandardMaterial({ color: 0x4b321d, roughness: 0.92 });
+
+    // Shingled protective gable hood over crossbar (crest at 3.20 m)
+    const crossHoodGeo = makeMergedGeometry([
+      transformGeoPart(new THREE.BoxGeometry(1.02, 0.07, 0.56), -0.44, 2.98, 0, 0, 0, 0.48),
+      transformGeoPart(new THREE.BoxGeometry(1.02, 0.07, 0.56), 0.44, 2.98, 0, 0, 0, -0.48),
+      transformGeoPart(new THREE.BoxGeometry(0.12, 0.09, 0.60), 0, 3.20, 0)
+    ]);
+    const crossHoodMat = new THREE.MeshStandardMaterial({ color: 0x6b452c, roughness: 0.88 });
+
+    // Warm golden wood-carved inlay accent & plaque
+    const crossInlayGeo = makeMergedGeometry([
+      transformGeoPart(new THREE.BoxGeometry(0.36, 0.36, 0.04), 0, 2.38, 0.095, 0, 0, Math.PI * 0.25),
+      transformGeoPart(new THREE.BoxGeometry(0.09, 0.62, 0.05), 0, 2.32, 0.105),
+      transformGeoPart(new THREE.BoxGeometry(0.54, 0.08, 0.05), 0, 2.46, 0.105),
+      transformGeoPart(new THREE.BoxGeometry(0.24, 0.16, 0.04), 0, 1.46, 0.10)
+    ]);
+    const crossInlayMat = new THREE.MeshStandardMaterial({ color: 0xd8a848, roughness: 0.52, metalness: 0.15 });
+
+    // Alpine stone base plinth (deep skirt prevents slope gaps)
+    const crossStoneGeo = makeMergedGeometry([
+      transformGeoPart(new THREE.BoxGeometry(0.98, 0.44, 0.80), 0, -0.02, 0),
+      transformGeoPart(new THREE.BoxGeometry(0.68, 0.18, 0.58), 0, 0.26, 0)
+    ]);
+    const crossStoneMat = new THREE.MeshStandardMaterial({ color: 0x8e897f, roughness: 0.94 });
+
+    // Terracotta flower planter & tiny red geraniums at foot
+    const crossPlanterGeo = makeMergedGeometry([
+      transformGeoPart(new THREE.CylinderGeometry(0.22, 0.17, 0.30, 8), 0, 0.08, 0.46, 0, 0, 0, 1.55, 1.0, 0.85)
+    ]);
+    const crossPlanterMat = new THREE.MeshStandardMaterial({ color: 0xb85b3a, roughness: 0.82 });
+
+    const crossFoliageGeo = makeMergedGeometry([
+      transformGeoPart(new THREE.DodecahedronGeometry(0.17, 0), 0, 0.24, 0.46, 0, 0, 0, 1.45, 0.68, 0.9)
+    ]);
+    const crossFoliageMat = new THREE.MeshStandardMaterial({ color: 0x336628, roughness: 0.9 });
+
+    const crossBloomGeo = makeMergedGeometry([
+      transformGeoPart(new THREE.DodecahedronGeometry(0.048, 0), -0.16, 0.32, 0.44),
+      transformGeoPart(new THREE.DodecahedronGeometry(0.052, 0), -0.06, 0.35, 0.49),
+      transformGeoPart(new THREE.DodecahedronGeometry(0.048, 0), 0.04, 0.34, 0.42),
+      transformGeoPart(new THREE.DodecahedronGeometry(0.052, 0), 0.14, 0.33, 0.48),
+      transformGeoPart(new THREE.DodecahedronGeometry(0.045, 0), 0.0, 0.36, 0.46)
+    ]);
+    const crossBloomMat = new THREE.MeshStandardMaterial({ color: 0xd62e2e, roughness: 0.82 });
+
+    const count = validWegkreuze.length;
+    const crossTimberInst = new THREE.InstancedMesh(crossTimberGeo, crossTimberMat, count);
+    const crossHoodInst = new THREE.InstancedMesh(crossHoodGeo, crossHoodMat, count);
+    const crossInlayInst = new THREE.InstancedMesh(crossInlayGeo, crossInlayMat, count);
+    const crossStoneInst = new THREE.InstancedMesh(crossStoneGeo, crossStoneMat, count);
+    const crossPlanterInst = new THREE.InstancedMesh(crossPlanterGeo, crossPlanterMat, count);
+    const crossFoliageInst = new THREE.InstancedMesh(crossFoliageGeo, crossFoliageMat, count);
+    const crossBloomInst = new THREE.InstancedMesh(crossBloomGeo, crossBloomMat, count);
+
+    crossTimberInst.castShadow = true;
+    crossHoodInst.castShadow = true;
+    crossStoneInst.castShadow = true;
+    crossStoneInst.receiveShadow = true;
+    crossPlanterInst.castShadow = true;
+
+    validWegkreuze.forEach(([wx, wz, rot], idx) => {
+      const gy = getTerrainHeight(wx, wz);
+      dummy.position.set(wx, gy, wz);
+      dummy.rotation.set(0, rot, 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      crossTimberInst.setMatrixAt(idx, dummy.matrix);
+      crossHoodInst.setMatrixAt(idx, dummy.matrix);
+      crossInlayInst.setMatrixAt(idx, dummy.matrix);
+      crossStoneInst.setMatrixAt(idx, dummy.matrix);
+      crossPlanterInst.setMatrixAt(idx, dummy.matrix);
+      crossFoliageInst.setMatrixAt(idx, dummy.matrix);
+      crossBloomInst.setMatrixAt(idx, dummy.matrix);
+    });
+    crossTimberInst.instanceMatrix.needsUpdate = true;
+    crossHoodInst.instanceMatrix.needsUpdate = true;
+    crossInlayInst.instanceMatrix.needsUpdate = true;
+    crossStoneInst.instanceMatrix.needsUpdate = true;
+    crossPlanterInst.instanceMatrix.needsUpdate = true;
+    crossFoliageInst.instanceMatrix.needsUpdate = true;
+    crossBloomInst.instanceMatrix.needsUpdate = true;
+
+    scene.add(
+      crossTimberInst,
+      crossHoodInst,
+      crossInlayInst,
+      crossStoneInst,
+      crossPlanterInst,
+      crossFoliageInst,
+      crossBloomInst
+    );
+  }
 }

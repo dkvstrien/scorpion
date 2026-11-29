@@ -1634,7 +1634,93 @@ kbd {
   white-space: nowrap;
 }
 
+.landmarks-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  max-height: 310px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.landmark-card {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.landmark-card.found {
+  border-color: rgba(159, 211, 46, 0.55);
+  background: rgba(159, 211, 46, 0.09);
+}
+
+.landmark-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.landmark-title {
+  font-weight: 800;
+  font-size: 0.78rem;
+  color: #eef6e8;
+}
+
+.landmark-card.found .landmark-title {
+  color: #d6ff75;
+}
+
+.landmark-sub {
+  font-size: 0.68rem;
+  color: #b4c2b8;
+  line-height: 1.25;
+}
+
+.landmark-cat {
+  font-size: 0.62rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: #88a492;
+  font-weight: 800;
+}
+
+#discovery-count-badge {
+  cursor: pointer;
+  color: #ffe370;
+}
+
+#discovery-count-badge:hover {
+  text-decoration: underline;
+}
+
+.photo-flash {
+  position: fixed;
+  inset: 0;
+  background: #ffffff;
+  opacity: 0;
+  pointer-events: none;
+  z-index: 80;
+  animation: shutterFlash 0.36s ease-out forwards;
+}
+
+@keyframes shutterFlash {
+  0% {
+    opacity: 0.85;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
 @media (max-width: 900px) {
+  .landmarks-grid {
+    grid-template-columns: 1fr;
+  }
   .mode-picker,
   .controls-grid {
     grid-template-columns: 1fr;
