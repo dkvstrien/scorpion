@@ -830,7 +830,7 @@ export class ClaasScorpion {
     const kSpringFront = 132000;
     const kSpringRear = 186000;
     const cDamp = 25000;
-    const kAntiRoll = 18500;
+    const kAntiRoll = 23500;
 
     let grounded = 0;
     const absForwardSpd = Math.abs(body.velocity.dot(fwdWorld));
@@ -973,19 +973,31 @@ export class ClaasScorpion {
       const forwardSpd = body.velocity.dot(fwdWorld);
       const latAccel = forwardSpd * yawOmega;
 
-      // Uncapped physical centrifugal body roll: smooth & calm in normal turns, genuinely lifts tires & rolls over if you whip a full-speed corner or carry high loads!
-      const chassisRollTorque = THREE.MathUtils.clamp(7640 * latAccel * 2.55, -260000, 260000);
+      // Calibrated CLAAS Scorpion 741 (7,640 kg) physical roll model:
+      // - Going straight or making gentle road corrections at 40 km/h stays planted even with boom raised/extended.
+      // - Boom raised (retracted) allows normal 40 km/h driving with noticeable lean; only violent cranks tip.
+      // - Cranking a sharp sustained turn at 35–40 km/h with boom extended or carrying a high load genuinely rolls over!
+      const absLat = Math.abs(latAccel);
+      // Soft progressive ramp for small lane-keeping taps (< 1.8 m/s²) so high-speed straight driving feels calm
+      const calmFactor = THREE.MathUtils.clamp((absLat - 0.7) / 2.0, 0.25, 1.0);
+      const effLat = latAccel * calmFactor;
 
-      const highBoomFactor = THREE.MathUtils.clamp((this.boomPitch - 0.25) / 0.75, 0, 1);
-      const highBoomKg = highBoomFactor * (5800 + this.boomExt * 2800);
-      const effectiveWhipKg = carriedKg * (1.0 + highBoomFactor * 1.45) + highBoomKg;
-      const elevatedH = Math.max(1.3, tipRel.y);
+      const chassisRollTorque = THREE.MathUtils.clamp(7640 * effLat * 1.65, -165000, 165000);
+
+      const highBoomFactor = THREE.MathUtils.clamp((this.boomPitch - 0.28) / 0.78, 0, 1);
+      const extRatio = THREE.MathUtils.clamp(this.boomExt / 3.6, 0, 1);
+      // Realistic boom steel mass:
+      // - Retracted boom raised (~950 kg): noticeable lean at 40 km/h, stays planted through normal driving.
+      // - Extended boom (+1,600 kg even low, up to +5,200 kg when raised & extended): tracks straight at 40 km/h, definitely tips if cranked sharply!
+      const highBoomKg = highBoomFactor * (950 + extRatio * 3600) + extRatio * 1600;
+      const effectiveWhipKg = carriedKg * (0.9 + highBoomFactor * 1.15) + highBoomKg;
+      const elevatedH = Math.max(1.35, tipRel.y);
       const loadRollTorque =
         effectiveWhipKg > 40
-          ? THREE.MathUtils.clamp(effectiveWhipKg * latAccel * elevatedH * 4.8, -480000, 480000)
+          ? THREE.MathUtils.clamp(effectiveWhipKg * effLat * elevatedH * 3.4, -460000, 460000)
           : 0;
 
-      const totalRollMoment = THREE.MathUtils.clamp(chassisRollTorque + loadRollTorque, -540000, 540000);
+      const totalRollMoment = THREE.MathUtils.clamp(chassisRollTorque + loadRollTorque, -480000, 480000);
       if (Math.abs(totalRollMoment) > 50) {
         body.torque.vadd(
           new CANNON.Vec3(fwdWorld.x * totalRollMoment, fwdWorld.y * totalRollMoment, fwdWorld.z * totalRollMoment),
@@ -1042,10 +1054,10 @@ export class ClaasScorpion {
     props: FarmProp[],
     villageObjs: DynamicVillageObj[]
   ): void {
-    // 1. Speed-Sensitive Steer Angle (enough high-speed bite to whip corners & genuinely tip over if pushed!) & Heavy Hydraulic Boom Speeds
+    // 1. Speed-Sensitive Steer Angle (calm lane corrections at 40 km/h, enough lock when held to crank sharp turns!)
     const absSpd = Math.abs(this.speed);
-    const speedSteerScale = THREE.MathUtils.clamp(1.0 - Math.max(0, absSpd - 3.5) / 15.0, 0.54, 1.0);
-    const targetSteer = input.steer * (input.creep ? 0.44 : 0.58) * speedSteerScale;
+    const speedSteerScale = THREE.MathUtils.clamp(1.0 - Math.max(0, absSpd - 3.2) / 14.5, 0.44, 1.0);
+    const targetSteer = input.steer * (input.creep ? 0.44 : 0.56) * speedSteerScale;
     this.steerAngle += (targetSteer - this.steerAngle) * Math.min(1, dt * 6.4);
 
     // Authentic CLAAS Scorpion hydraulic cycle times (~5.4 s full raise at idle, ~4.3 s gravity-assisted lower, ~3.8 s extend)
