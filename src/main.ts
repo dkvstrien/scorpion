@@ -2399,7 +2399,7 @@ class ScorpionGame {
     } else if (next === 'foot') {
       this.activeToolName.textContent = 'On Foot · [Shift] Jog · [Space] Jump';
     } else if (next === 'boat') {
-      this.activeToolName.textContent = 'Lake Boat · [Shift] Full Throttle';
+      this.activeToolName.textContent = 'Electric Launch · [Shift] Full Throttle';
     }
     this.snapCameraToTractor();
     if (showFeedback) this.showToast(res.toast);
@@ -3007,6 +3007,10 @@ class ScorpionGame {
         this.debugCam = pos && target ? [pos[0], pos[1], pos[2], target[0], target[1], target[2]] : null;
       },
       groundY: (x: number, z: number) => getTerrainHeight(x, z),
+      activePos: () => {
+        const p = this.vehicles.getActivePosition(this.tractor.chassisBody.position as unknown as THREE.Vector3);
+        return [p.x, p.y, p.z];
+      },
       setCameraOrbit: (yawOff: number, pitch: number, dist: number) => {
         this.camYawOffset = yawOff;
         this.camPitch = pitch;

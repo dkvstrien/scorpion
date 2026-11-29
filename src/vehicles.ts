@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { buildElectricLaunch, createWakeFoamTexture, type LaunchModel } from './boatModel';
 import {
   DAIRY_BARN_CENTER,
   getDrivableGroundY,
@@ -48,7 +49,7 @@ interface ObstacleObb {
  * - Unimog 406 (82 km/h fast Bavarian 4x4 farm truck for rapid valley exploration!)
  * - Touring Bicycle (32 km/h nimble leaning alpine bike with basket & animated rider!)
  * - On-Foot Explorer (walk/sprint/jump to stroll inside barns, piers & village gardens!)
- * - Starnberger See Wooden Motorboat (46 km/h varnished lakeside runabout with animated wake!)
+ * - Starnberger See electric mahogany launch (see boatModel.ts) with animated foam wake
  */
 export class ExplorerVehicleManager {
   public mode: VehicleMode = 'scorpion';
@@ -97,6 +98,7 @@ export class ExplorerVehicleManager {
   private boatWakeGroup = new THREE.Group();
   private boatWakeMats: THREE.MeshBasicMaterial[] = [];
   private boatLampMat!: THREE.MeshStandardMaterial;
+  private boatModel: LaunchModel | null = null;
   private readonly _eyePos = new THREE.Vector3();
   private readonly _telemetry: VehicleTelemetry = {
     mode: 'scorpion',
@@ -186,7 +188,7 @@ export class ExplorerVehicleManager {
       this.boatGroup.position.copy(this.boatPos);
       this.boatGroup.rotation.y = this.boatHeading;
       return {
-        toast: 'Starnberger See Wooden Motorboat — Cruise the lake!',
+        toast: 'Electric mahogany launch — cruise Starnberger See!',
         spawnPos: this.boatPos.clone(),
         spawnHeading: this.boatHeading
       };
@@ -359,7 +361,7 @@ export class ExplorerVehicleManager {
       t.camDist = 14.0;
       t.camHeight = 2.2;
       t.camPitchDefault = 0.25;
-      t.label = 'Lake Boat';
+      t.label = 'Electric Launch';
       return t;
     }
     t.mode = 'scorpion';
@@ -491,6 +493,7 @@ export class ExplorerVehicleManager {
     if (this.mode !== 'boat') {
       this.boatGroup.position.y = WATER_LEVEL + Math.sin(elapsed * 1.6) * 0.06;
       this.boatGroup.rotation.z = Math.sin(elapsed * 1.1) * 0.035;
+      this.boatModel?.animate(elapsed, 0, 0);
       this.boatWakeGroup.visible = false;
     }
 
@@ -717,6 +720,7 @@ export class ExplorerVehicleManager {
     this.boatGroup.position.copy(this.boatPos);
     this.boatGroup.rotation.order = 'YXZ';
     this.boatGroup.rotation.set(bowRise + Math.sin(elapsed * 1.9) * 0.02, this.boatHeading, bankRoll);
+    this.boatModel?.animate(elapsed, this.boatSpeed, this.boatSteer);
 
     const spdAbs = Math.abs(this.boatSpeed);
     this.boatWakeGroup.visible = spdAbs > 0.8;
@@ -971,79 +975,18 @@ export class ExplorerVehicleManager {
   }
 
   private buildBoatMesh(): void {
-    const mahogany = new THREE.MeshStandardMaterial({ color: 0x733619, roughness: 0.32, metalness: 0.14 });
-    const hullCream = new THREE.MeshStandardMaterial({ color: 0xf4efe2, roughness: 0.44 });
-    const navyStripe = new THREE.MeshStandardMaterial({ color: 0x1b3c6e, roughness: 0.45 });
-    const chrome = new THREE.MeshStandardMaterial({ color: 0xdce4ea, roughness: 0.22, metalness: 0.85 });
-    const glass = new THREE.MeshStandardMaterial({ color: 0x9ed4f0, roughness: 0.12, transparent: true, opacity: 0.65 });
-    const motorDark = new THREE.MeshStandardMaterial({ color: 0x262a30, roughness: 0.5, metalness: 0.55 });
-    const seatLeather = new THREE.MeshStandardMaterial({ color: 0xd8c6a6, roughness: 0.78 });
-    const jacket = new THREE.MeshStandardMaterial({ color: 0x1b6db8, roughness: 0.8 });
-    const skin = new THREE.MeshStandardMaterial({ color: 0xf2c59d, roughness: 0.75 });
-    this.boatLampMat = new THREE.MeshStandardMaterial({ color: 0xfff5c0, emissive: 0xffd570, emissiveIntensity: 0.3 });
-
-    // Classic Starnberger See pointed Riva-style wooden launch (bow = -Z, stern = +Z!)
-    // Shape drawn in XY plane; after rotateX(-PI/2), shape +Y maps to world -Z (bow!), shape -Y maps to +Z (stern!)
-    const makeHullShape = (wHalf: number, sternZ: number, bowZ: number): THREE.Shape => {
-      const s = new THREE.Shape();
-      s.moveTo(-wHalf * 0.86, -sternZ);
-      s.lineTo(wHalf * 0.86, -sternZ);
-      s.quadraticCurveTo(wHalf * 1.06, -sternZ * 0.15, wHalf * 0.94, bowZ * 0.35);
-      s.quadraticCurveTo(wHalf * 0.65, bowZ * 0.82, 0, bowZ);
-      s.quadraticCurveTo(-wHalf * 0.65, bowZ * 0.82, -wHalf * 0.94, bowZ * 0.35);
-      s.quadraticCurveTo(-wHalf * 1.06, -sternZ * 0.15, -wHalf * 0.86, -sternZ);
-      return s;
-    };
-
-    const hullGeo = new THREE.ExtrudeGeometry(makeHullShape(1.12, 2.55, 3.65), { depth: 0.58, bevelEnabled: false });
-    hullGeo.rotateX(-Math.PI / 2);
-    const lowerHull = new THREE.Mesh(hullGeo, hullCream);
-    lowerHull.position.y = -0.05;
-    lowerHull.castShadow = true;
-
-    const stripeGeo = new THREE.ExtrudeGeometry(makeHullShape(1.14, 2.56, 3.67), { depth: 0.12, bevelEnabled: false });
-    stripeGeo.rotateX(-Math.PI / 2);
-    const waterlineStripe = new THREE.Mesh(stripeGeo, navyStripe);
-    waterlineStripe.position.y = 0.22;
-
-    const deckGeo = new THREE.ExtrudeGeometry(makeHullShape(1.16, 2.58, 3.72), { depth: 0.14, bevelEnabled: false });
-    deckGeo.rotateX(-Math.PI / 2);
-    const deck = new THREE.Mesh(deckGeo, mahogany);
-    deck.position.y = 0.53;
-    deck.castShadow = true;
-
-    // Recessed mahogany cockpit & cream upholstered bench seat
-    const cockpit = new THREE.Mesh(new THREE.BoxGeometry(1.66, 0.22, 2.35), new THREE.MeshStandardMaterial({ color: 0x3b2416, roughness: 0.88 }));
-    cockpit.position.set(0, 0.58, 0.52);
-    const bench = new THREE.Mesh(new THREE.BoxGeometry(1.52, 0.32, 0.58), seatLeather);
-    bench.position.set(0, 0.72, 1.25);
-
-    // Chrome-framed raked windshield & bow spotlight
-    const windshield = new THREE.Mesh(new THREE.BoxGeometry(1.68, 0.5, 0.08), glass);
-    windshield.position.set(0, 0.92, -0.78);
-    windshield.rotation.x = -0.4;
-    const frameTop = new THREE.Mesh(new THREE.BoxGeometry(1.72, 0.05, 0.09), chrome);
-    frameTop.position.set(0, 1.15, -0.68);
-    const bowLamp = new THREE.Mesh(new THREE.SphereGeometry(0.1, 8, 6), this.boatLampMat);
-    bowLamp.position.set(0, 0.74, -3.15);
-
-    // Outboard motor mounted cleanly on stern transom (+Z)
-    const outboard = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.92, 0.48), motorDark);
-    outboard.position.set(0, 0.55, 2.78);
-
-    // Captain seated behind windshield
-    const capTorso = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.52, 0.26), jacket);
-    capTorso.position.set(0, 0.96, 0.28);
-    const capHead = new THREE.Mesh(new THREE.SphereGeometry(0.19, 8, 6), skin);
-    capHead.position.set(0, 1.38, 0.28);
+    // Classic varnished-mahogany electric launch (private motorboats on Starnberger See must be electric)
+    this.boatModel = buildElectricLaunch();
+    this.boatLampMat = this.boatModel.lampMat;
+    const wakeTex = createWakeFoamTexture();
 
     // Clean flat foamy V-wake trailing strictly BEHIND the stern (+Z), lifted just above water bob!
     this.boatWakeGroup.position.set(0, 0.22, 2.75);
     this.boatWakeGroup.visible = false;
     this.boatWakeMats = [];
-    const wakeLeftMat = new THREE.MeshBasicMaterial({ color: 0xf4fbff, transparent: true, opacity: 0.62, depthWrite: false, side: THREE.DoubleSide });
+    const wakeLeftMat = new THREE.MeshBasicMaterial({ color: 0xf4fbff, map: wakeTex, transparent: true, opacity: 0.62, depthWrite: false, side: THREE.DoubleSide });
     const wakeRightMat = wakeLeftMat.clone();
-    const wakeCenterMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.48, depthWrite: false, side: THREE.DoubleSide });
+    const wakeCenterMat = new THREE.MeshBasicMaterial({ color: 0xffffff, map: wakeTex, transparent: true, opacity: 0.48, depthWrite: false, side: THREE.DoubleSide });
     this.boatWakeMats.push(wakeLeftMat, wakeRightMat, wakeCenterMat);
 
     // Left & right angled V-wake arms extending backward (+Z)
@@ -1063,18 +1006,6 @@ export class ExplorerVehicleManager {
     propWash.renderOrder = 2;
     this.boatWakeGroup.add(propWash);
 
-    this.boatGroup.add(
-      lowerHull,
-      waterlineStripe,
-      deck,
-      cockpit,
-      bench,
-      windshield,
-      frameTop,
-      outboard,
-      bowLamp,
-      capTorso,
-      capHead
-    );
+    this.boatGroup.add(this.boatModel.group);
   }
 }
