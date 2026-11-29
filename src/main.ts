@@ -20,6 +20,8 @@ import { TireTrackSystem } from './tracks';
 import { MiniMapMarker, MuensingMiniMap } from './minimap';
 import { createSkyEnvTexture } from './textures';
 import {
+  DAIRY_BARN_CENTER,
+  DAIRY_BARN_Y,
   FARM_CENTER,
   FARM_SPAWN,
   FARM_YARD_CENTER,
@@ -1333,6 +1335,10 @@ class ScorpionGame {
       // Flat paved Höhenrainer Straße facing northeast into the sunlit EDEKA Graf Bauernmarkt forecourt!
       fastTravel(1574.0, 919.5, -0.78, 'EDEKA Market', 0.14);
     });
+    document.getElementById('btn-tp-dairy')!.addEventListener('click', () => {
+      // Flat open gravel courtyard looking north-west straight at the open 60m drive-through Dairy Barn, calf hutches & East hall!
+      fastTravel(577.5, -704.5, 0.28, 'Dairy Barn', 0.06);
+    });
     document.getElementById('btn-tp-weipert')!.addEventListener('click', () => {
       // Right on Weipertshausen main street heading north into the hamlet!
       fastTravel(496.0, -1189.0, 0.12, 'Weipertshausen');
@@ -1444,8 +1450,10 @@ class ScorpionGame {
 
     document.getElementById('start-btn')!.addEventListener('click', () => {
       this.started = true;
-      this.audio.init();
-      this.audio.playHorn();
+      if (!new URLSearchParams(window.location.search).has('mute')) {
+        this.audio.init();
+        this.audio.playHorn();
+      }
       this.startOverlay.classList.add('hidden');
       this.hud.classList.remove('hidden');
       this.setMode(this.mode);
@@ -2319,16 +2327,24 @@ class ScorpionGame {
       return;
     }
 
+    const insideDairyBarn =
+      Math.abs(this.tractor.position.x - DAIRY_BARN_CENTER.x) < 14.0 &&
+      Math.abs(this.tractor.position.z - DAIRY_BARN_CENTER.z) < 31.5;
+    const effDist = insideDairyBarn ? Math.min(this.camDist, 7.6) : this.camDist;
+    const effPitch = insideDairyBarn ? Math.min(this.camPitch, 0.22) : this.camPitch;
     const angle = this.tractor.heading + this.camYawOffset;
-    const horiz = Math.cos(this.camPitch) * this.camDist;
+    const horiz = Math.cos(effPitch) * effDist;
     const desiredX = this.tractor.position.x + Math.sin(angle) * horiz;
     const desiredZ = this.tractor.position.z + Math.cos(angle) * horiz;
     const groundAtCam = getDrivableGroundY(desiredX, desiredZ);
     const desiredPos = new THREE.Vector3(
       desiredX,
-      Math.max(groundAtCam + 1.8, this.tractor.position.y + 1.9 + Math.sin(this.camPitch) * this.camDist),
+      Math.max(groundAtCam + 1.8, this.tractor.position.y + 1.7 + Math.sin(effPitch) * effDist),
       desiredZ
     );
+    if (insideDairyBarn) {
+      desiredPos.y = Math.min(desiredPos.y, DAIRY_BARN_Y + 3.85);
+    }
 
     // Prevent chase camera from clipping inside shed roofs, barns, or village walls!
     const pivot = this.camRayOrigin.set(

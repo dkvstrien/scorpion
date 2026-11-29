@@ -15,7 +15,8 @@ export type ContractId =
   | 'edeka_dock'
   | 'weipert_silage'
   | 'ried_timber_depot'
-  | 'edeka_autumn_market';
+  | 'edeka_autumn_market'
+  | 'dairy_feed_alley';
 
 export type UnlockableTool = Exclude<AttachmentType, 'none'>;
 export type UpgradeId = 'hydro_boost' | 'counterweight' | 'all_terrain' | 'regional_depots';
@@ -433,6 +434,24 @@ export const BAVARIAN_CONTRACTS: BavarianContract[] = [
     requiredCount: 3,
     requireIntact: true,
     pickupSpawn: { x: 1570.2, z: 906.2, kind: 'pumpkin', count: 4 }
+  },
+  {
+    id: 'dairy_feed_alley',
+    title: '13. Dairy Barn Feed Alley Run',
+    shortTitle: '13. Dairy Barn',
+    village: 'Weipertshausen Dairy Barn',
+    subtitle: 'Pick up 2 wrapped silage bales in the yard and drive straight into the 60 m freestall dairy barn feed alley.',
+    recommendedTool: 'grabber',
+    payoutEUR: 2400,
+    parSeconds: 210,
+    targetX: 571.4,
+    targetZ: -746.0,
+    targetRadius: 11,
+    startSpot: { x: 571.4, z: -702.0, heading: 0 },
+    requiredKind: 'silage_wrapped',
+    requiredCount: 2,
+    requireIntact: true,
+    pickupSpawn: { x: 583.0, z: -706.5, kind: 'silage_wrapped', count: 2 }
   }
 ];
 

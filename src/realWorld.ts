@@ -9,6 +9,7 @@ import {
   SEBALD_PIER,
   WATER_LEVEL
 } from './terrain';
+import { WeipertshausenDairyBarn } from './dairyBarn';
 import {
   createAsphaltTexture,
   createBaroqueChurchTexture,
@@ -817,6 +818,8 @@ export class RealMuensingWorld {
   public churchPos: THREE.Vector3;
   public riedDepotPos = new THREE.Vector3(-262, 0, 403.5);
   public edekaMarketPos = new THREE.Vector3(1582.5, 0, 906.0);
+  public dairyBarn!: WeipertshausenDairyBarn;
+  private currentNightAmount = 0;
 
   private sailboats: { group: THREE.Group; basePos: THREE.Vector3; phase: number; driftAmp: number }[] = [];
   private pedestrians: Pedestrian[] = [];
@@ -859,6 +862,11 @@ export class RealMuensingWorld {
     this.buildRealOSMRoadsAndDetails(scene);
     this.buildRealBavarianBuildings(scene, world, groundMat);
     this.buildHeroLandmarks(scene, world, groundMat);
+    // 1:1 Survey-Accurate Drive-Through Weipertshausen Dairy Barn + Farmyard
+    this.addCrispCourtyardPad(scene, 594, -736, 46, 78, -0.01885);
+    this.dairyBarn = new WeipertshausenDairyBarn(scene, world, groundMat, (minX, maxX, minY, maxY, minZ, maxZ) => {
+      this.camBoxes.push({ minX, maxX, minY, maxY, minZ, maxZ });
+    });
     this.buildMultiSpeciesBavarianForests(scene);
     buildBavarianWorldDetails(scene);
     this.buildInteractivePropsAndCars();
@@ -867,6 +875,7 @@ export class RealMuensingWorld {
   }
 
   public setNightMode(nightAmount: number): void {
+    this.currentNightAmount = nightAmount;
     this.warmWindowMat.emissiveIntensity = 0.22 + nightAmount * 1.65;
     this.lampBulbMat.emissiveIntensity = 0.45 + nightAmount * 3.6;
     for (const mat of this.litFacadeMats) {
@@ -2979,6 +2988,7 @@ export class RealMuensingWorld {
       b.group.position.z = b.basePos.z + Math.sin(elapsed * 0.22 + b.phase) * b.driftAmp;
       b.group.rotation.z = Math.sin(elapsed * 1.1 + b.phase) * 0.06;
     }
+    this.dairyBarn.update(dt, this.currentNightAmount);
 
     for (const d of this.destructibles) {
       if (d.toppled) continue;

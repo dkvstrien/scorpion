@@ -71,6 +71,8 @@ export const FARM_SPAWN = {
   heading: -Math.PI / 2
 };
 export const WATER_LEVEL = 0.0;
+export const DAIRY_BARN_CENTER = { x: 577.27, z: -747.1 };
+export const DAIRY_BARN_Y = 61.92;
 
 export const REAL_SPOTS = {
   farm: { x: OSM_DATA.spots.farm[0], z: OSM_DATA.spots.farm[1], label: 'Home Farm' },
@@ -101,6 +103,11 @@ export const REAL_SPOTS = {
     x: OSM_DATA.spots.weipertshausen[0],
     z: OSM_DATA.spots.weipertshausen[1],
     label: 'Weipertshausen'
+  },
+  dairyBarn: {
+    x: DAIRY_BARN_CENTER.x,
+    z: DAIRY_BARN_CENTER.z,
+    label: 'Weipertshausen · Dairy Barn'
   }
 };
 
@@ -280,6 +287,14 @@ export function getTerrainHeight(x: number, z: number): number {
     y = y * (1 - edekaFlat) + EDEKA_MARKET_Y * edekaFlat;
   }
 
+  // Smooth level terrace for the 1:1 drive-through Weipertshausen Dairy Barn & courtyard (577, -747)
+  const bdx = Math.abs(x - 590);
+  const bdz = Math.abs(z - -746);
+  if (bdx < 44 && bdz < 50) {
+    const barnFlat = (1 - smoothstep(30, 44, bdx)) * (1 - smoothstep(36, 50, bdz));
+    y = y * (1 - barnFlat) + DAIRY_BARN_Y * barnFlat;
+  }
+
   return y;
 }
 
@@ -397,10 +412,11 @@ export function getSurfaceType(x: number, z: number): SurfaceType {
   const y = getTerrainHeight(x, z);
   if (y < WATER_LEVEL + 0.18) return 'water';
 
-  // Home Farm paved/gravel courtyard & east exit lane
+  // Home Farm paved/gravel courtyard & east exit lane, plus Weipertshausen Dairy Barn yard
   if (
     (Math.abs(x - FARM_YARD_CENTER.x) < 26 && Math.abs(z - FARM_YARD_CENTER.z) < 24) ||
-    (x >= -324 && x <= -274 && Math.abs(z - 922.0) < 7.5)
+    (x >= -324 && x <= -274 && Math.abs(z - 922.0) < 7.5) ||
+    (Math.abs(x - 592) < 34 && Math.abs(z - -744) < 42)
   ) {
     return 'gravel';
   }

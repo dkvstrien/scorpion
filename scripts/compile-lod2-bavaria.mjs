@@ -268,6 +268,10 @@ const COL_CHIMNEY_PLASTER = rgbToLinear([232, 224, 206]);
 const COL_SLATE_CAP = rgbToLinear([62, 67, 72]);
 const COL_PV_FRAME = rgbToLinear([166, 174, 182]);
 const COL_PV_SURFACE = rgbToLinear([255, 255, 255]);
+const COL_SKYLIGHT_BARN = rgbToLinear([142, 184, 218]);
+const COL_DORMER_WALL = rgbToLinear([240, 234, 220]);
+const COL_WINDOW_DARK = rgbToLinear([36, 46, 58]);
+const COL_ENTRY_DOOR = rgbToLinear([96, 58, 32]);
 
 async function main() {
   const sampleDopColor = await loadDopSamplers();
@@ -314,6 +318,10 @@ async function main() {
   let countChimneys = 0;
   let countSolar = 0;
   let countBarnDoors = 0;
+  let countRidgeCaps = 0;
+  let countDormers = 0;
+  let countSkylights = 0;
+  let countCanopies = 0;
   const styleCounts = Array(8).fill(0);
 
   const bldgRegex = /<bldg:Building\b[^>]*>([\s\S]*?)<\/bldg:Building>/g;
@@ -383,6 +391,8 @@ async function main() {
       if (Math.hypot(cx - altwirtSpot[0], cz - altwirtSpot[1]) < 18) continue;
       if (Math.hypot(cx - schlossSpot[0], cz - schlossSpot[1]) < 46) continue;
       if (Math.hypot(cx - sebaldSpot[0], cz - sebaldSpot[1]) < 18) continue;
+      // Exclude the Weipertshausen Freestall Dairy Barn (rebuilt as a 1:1 drive-through hero landmark in src/dairyBarn.ts)
+      if (Math.hypot(cx - 577.2, cz - -744.2) < 16) continue;
 
       totalKept++;
       const hash = Math.abs(Math.round(cx * 31 + cz * 17) + totalKept * 13);
@@ -594,16 +604,48 @@ async function main() {
           pushTri(roofAcc, p0, p1, p2, outN, uv0, uv1, uv2, roofRgb);
         }
 
-        // Emit crisp dark-timber roof overhang fascia / bargeboard rim along outer roof edges!
+        // Emit crisp dark-timber roof overhang fascia / bargeboard rim along outer roof edges,
+        // AND crisp 3D ridge caps (Firstziegel) / barn ridge skylights (Lichtfirst) along shared upper ridge lines!
         const fasciaH = isFlatOrShed ? 0.22 : 0.24;
+        const ridgeEmitted = new Set();
+        const ridgeCapCol = rgbToLinear([
+          Math.max(32, Math.round(roofRgbRaw[0] * 0.72)),
+          Math.max(28, Math.round(roofRgbRaw[1] * 0.72)),
+          Math.max(26, Math.round(roofRgbRaw[2] * 0.72))
+        ]);
         for (let i = 0; i < expanded.length; i++) {
           const aOrig = pts[i];
           const bOrig = pts[(i + 1) % pts.length];
           const aShared = (vertexRoofCount.get(vKey(aOrig)) || 1) >= 2;
           const bShared = (vertexRoofCount.get(vKey(bOrig)) || 1) >= 2;
-          if (aShared && bShared) continue; // Skip interior ridge line!
           const a = expanded[i];
           const b = expanded[(i + 1) % expanded.length];
+          if (aShared && bShared) {
+            // Shared interior ridge line: emit 3D ridge cap (or translucent Lichtfirst on big modern halls!)
+            const rdx = b[0] - a[0];
+            const rdy = b[1] - a[1];
+            const rdz = b[2] - a[2];
+            const rlen = Math.hypot(rdx, rdz);
+            if (rlen >= 3.2 && Math.abs(rdy) < 0.35 && Math.min(a[1], b[1]) >= roofMaxY - 0.65) {
+              const rk = `${Math.round((a[0] + b[0]) * 1)}_${Math.round((a[2] + b[2]) * 1)}`;
+              if (!ridgeEmitted.has(rk)) {
+                ridgeEmitted.add(rk);
+                const uR = [rdx / rlen, 0, rdz / rlen];
+                const nR = [-uR[2], 0, uR[0]];
+                const midR = [(a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5, (a[2] + b[2]) * 0.5];
+                if (style === 6 && areaApprox > 350 && rlen >= 12) {
+                  // Raised translucent Bavarian agricultural ridge skylight (Lichtfirst)
+                  pushOrientedBox(trimAcc, [midR[0], midR[1] + 0.22, midR[2]], uR, [0, 1, 0], nR, rlen * 0.44, 0.20, 0.78, COL_SKYLIGHT_BARN);
+                  pushOrientedBox(trimAcc, [midR[0], midR[1] + 0.44, midR[2]], uR, [0, 1, 0], nR, rlen * 0.45, 0.05, 0.88, COL_FASCIA);
+                  countSkylights++;
+                } else {
+                  pushOrientedBox(trimAcc, [midR[0], midR[1] + 0.09, midR[2]], uR, [0, 1, 0], nR, rlen * 0.5, 0.11, 0.17, ridgeCapCol);
+                  countRidgeCaps++;
+                }
+              }
+            }
+            continue;
+          }
           const ex = b[0] - a[0];
           const ez = b[2] - a[2];
           const elen = Math.hypot(ex, ez);
@@ -732,6 +774,7 @@ async function main() {
       }
 
       // 4. REAL 3D FRAMED DOUBLE WOODEN BARN DOORS on Timber Barns & large Einfirsthof agricultural ends!
+      let barnDoorWallIdx = -1;
       if ((style === 5 || ((style === 0 || style === 1) && areaApprox >= 180)) && wallInfos.length > 0 && hash % 10 < 7) {
         let doorIdx = -1;
         let bestLen = 0;
@@ -743,6 +786,7 @@ async function main() {
           }
         });
         if (doorIdx >= 0) {
+          barnDoorWallIdx = doorIdx;
           const w = wallInfos[doorIdx];
           const uA = [w.ux, 0, w.uz];
           const vA = [0, 1, 0];
@@ -817,6 +861,97 @@ async function main() {
           );
           countSolar++;
         }
+      } else if (
+        bestSolarCandidate &&
+        (style === 0 || style === 1 || style === 2 || style === 4) &&
+        baseH >= 5.6 &&
+        bestSolarCandidate.spanU >= 6.8 &&
+        bestSolarCandidate.spanV >= 3.8 &&
+        hash % 10 < 4
+      ) {
+        // 7. REAL 3D BAVARIAN ROOF DORMERS (Gauben) on residential & Einfirsthof roofs without solar arrays!
+        const sc = bestSolarCandidate;
+        const hLen = Math.hypot(sc.outN[0], sc.outN[2]) || 1;
+        const dFrontN = [sc.outN[0] / hLen, 0, sc.outN[2] / hLen];
+        const dU = sc.uAxis;
+        const dV = [0, 1, 0];
+        const numDormers = sc.spanU >= 12.5 ? 2 : 1;
+        const dOffsets = numDormers === 2 ? [-sc.spanU * 0.22, sc.spanU * 0.22] : [0];
+        for (const uOff of dOffsets) {
+          if (!pointInPoly2D(uOff - 1.1, -0.8, sc.poly2D) || !pointInPoly2D(uOff + 1.1, 0.8, sc.poly2D)) continue;
+          const basePos = [
+            sc.center[0] + dU[0] * uOff + dFrontN[0] * 0.45,
+            sc.center[1] + 0.22,
+            sc.center[2] + dU[2] * uOff + dFrontN[2] * 0.45
+          ];
+          // Dormer plaster cheeks + front wall
+          pushOrientedBox(trimAcc, basePos, dU, dV, dFrontN, 1.05, 0.72, 0.95, COL_DORMER_WALL);
+          // Dark window glazing inset on front face
+          pushOrientedBox(
+            trimAcc,
+            [basePos[0] + dFrontN[0] * 0.94, basePos[1] + 0.04, basePos[2] + dFrontN[2] * 0.94],
+            dU,
+            dV,
+            dFrontN,
+            0.58,
+            0.44,
+            0.06,
+            COL_WINDOW_DARK
+          );
+          // Overhanging dark-timber dormer cap roof
+          pushOrientedBox(
+            trimAcc,
+            [basePos[0] + dFrontN[0] * 0.1, basePos[1] + 0.82, basePos[2] + dFrontN[2] * 0.1],
+            dU,
+            dV,
+            dFrontN,
+            1.28,
+            0.14,
+            1.18,
+            COL_FASCIA
+          );
+          countDormers++;
+        }
+      }
+
+      // 8. REAL 3D ENTRANCE CANOPIES (Vordach) + Front Doors on residential village houses (never overlapping balconies or barn doors!)
+      if ((style === 2 || style === 4 || style === 7) && wallInfos.length > 0 && hash % 10 < 6) {
+        let entryIdx = -1;
+        let bestEntryLen = 0;
+        wallInfos.forEach((wi, idx) => {
+          if (idx === balconyWallIdx || idx === barnDoorWallIdx) return;
+          if (wi.grounded && wi.len >= 5.2 && wi.h >= 3.4 && wi.len > bestEntryLen) {
+            bestEntryLen = wi.len;
+            entryIdx = idx;
+          }
+        });
+        if (entryIdx >= 0) {
+          const w = wallInfos[entryIdx];
+          const uA = [w.ux, 0, w.uz];
+          const vA = [0, 1, 0];
+          const nA = [w.nx, 0, w.nz];
+          const shiftU = ((hash % 5) - 2) * Math.min(0.6, w.len * 0.1);
+          const ex = w.cx + w.ux * shiftU;
+          const ez = w.cz + w.uz * shiftU;
+          // Recessed wooden front door proud of wall (+0.08m)
+          pushOrientedBox(trimAcc, [ex + w.nx * 0.08, terrainY + 1.12, ez + w.nz * 0.08], uA, vA, nA, 0.56, 1.12, 0.05, COL_ENTRY_DOOR);
+          // Projecting Bavarian timber + slate entrance canopy (Vordach)
+          pushOrientedBox(trimAcc, [ex + w.nx * 0.52, terrainY + 2.42, ez + w.nz * 0.52], uA, vA, nA, 0.98, 0.10, 0.52, COL_FASCIA);
+          for (const side of [-0.82, 0.82]) {
+            pushOrientedBox(
+              trimAcc,
+              [ex + w.ux * side + w.nx * 0.36, terrainY + 2.15, ez + w.uz * side + w.nz * 0.36],
+              uA,
+              vA,
+              nA,
+              0.06,
+              0.22,
+              0.30,
+              COL_DARK_TIMBER
+            );
+          }
+          countCanopies++;
+        }
       }
 
       // Compact AABB physics collider for village hubs & major roads
@@ -889,7 +1024,11 @@ async function main() {
       balconies: countBalconies,
       chimneys: countChimneys,
       solarArrays: countSolar,
-      barnDoors: countBarnDoors
+      barnDoors: countBarnDoors,
+      ridgeCaps: countRidgeCaps,
+      dormers: countDormers,
+      barnSkylights: countSkylights,
+      entryCanopies: countCanopies
     },
     totalTriangles: Math.round(totalTris),
     colliders: colliders.length,
