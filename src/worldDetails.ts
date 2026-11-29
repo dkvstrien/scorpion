@@ -10,6 +10,7 @@ import {
   WATER_LEVEL
 } from './terrain';
 import { createBarnWoodTexture, createDeutschePostTexture, createHayTexture } from './textures';
+import { buildFences, type FenceRun, type FenceStyle } from './fences';
 import { buildBirchGeometry, buildBroadleafGeometry, buildBushGeometry, buildSpruceGeometry, createFoliageMaterial } from './treeKit';
 
 function makeMergedGeometry(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
@@ -531,32 +532,16 @@ export function buildBavarianWorldDetails(scene: THREE.Scene): void {
   }
 
   if (fenceSegs.length > 0) {
-    const fenceMat = new THREE.MeshStandardMaterial({ color: 0x785a3a, roughness: 0.94 });
-    const postGeo = new THREE.BoxGeometry(0.16, 1.3, 0.16);
-    const railGeo = new THREE.BoxGeometry(0.09, 0.12, 13.5);
-    const posts = new THREE.InstancedMesh(postGeo, fenceMat, fenceSegs.length);
-    const railsTop = new THREE.InstancedMesh(railGeo, fenceMat, fenceSegs.length);
-    const railsMid = new THREE.InstancedMesh(railGeo, fenceMat, fenceSegs.length);
-    fenceSegs.forEach((f, idx) => {
-      const gy = getTerrainHeight(f.x, f.z);
-      dummy.rotation.set(0, f.rot, 0);
-      dummy.scale.set(1, 1, 1);
-      dummy.position.set(f.x, gy + 0.62, f.z);
-      dummy.updateMatrix();
-      posts.setMatrixAt(idx, dummy.matrix);
-
-      dummy.position.set(f.x, gy + 1.02, f.z);
-      dummy.updateMatrix();
-      railsTop.setMatrixAt(idx, dummy.matrix);
-
-      dummy.position.set(f.x, gy + 0.56, f.z);
-      dummy.updateMatrix();
-      railsMid.setMatrixAt(idx, dummy.matrix);
+    // Each accepted 13.5 m stretch becomes a terrain-following fence run; neighbouring stretches along the
+    // same road share a style so fence lines read as continuous.
+    const styles: FenceStyle[] = ['rail2', 'rail2', 'electric', 'diagonal', 'rail2', 'electric'];
+    const runs: FenceRun[] = fenceSegs.map((f, idx) => {
+      const hx = Math.sin(f.rot) * 6.75;
+      const hz = Math.cos(f.rot) * 6.75;
+      const style = styles[Math.floor(idx / 5) % styles.length];
+      return { pts: [[f.x - hx, f.z - hz], [f.x + hx, f.z + hz]], style };
     });
-    posts.instanceMatrix.needsUpdate = true;
-    railsTop.instanceMatrix.needsUpdate = true;
-    railsMid.instanceMatrix.needsUpdate = true;
-    scene.add(posts, railsTop, railsMid);
+    buildFences(scene, runs, getTerrainHeight);
   }
 
   if (bushes.length > 0) {

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { buildFences, type FenceRun } from './fences';
 import { getTerrainHeight, OSM_DATA } from './terrain';
 
 /**
@@ -282,35 +283,14 @@ export class VillageGardensAndLife {
         scene.add(hedgeInst);
       }
 
-      // --- Instanced Bavarian Wooden Garden Fences (2 rails + posts) ---
+      // --- Bavarian garden picket fences (Staketenzaun), terrain-following ---
       if (fences.length > 0) {
-        const woodMat = new THREE.MeshStandardMaterial({ color: 0x7a5432, roughness: 0.9 });
-        const railInst = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 0.12, 0.08), woodMat, fences.length * 2);
-        const postInst = new THREE.InstancedMesh(new THREE.BoxGeometry(0.11, 1.05, 0.11), woodMat, fences.length * 4);
-        let ri = 0;
-        let pi = 0;
-        fences.forEach((f) => {
-          for (const ry of [0.38, 0.78]) {
-            dummy.position.set(f.x, f.y + ry, f.z);
-            dummy.rotation.set(0, f.rot, 0);
-            dummy.scale.set(f.len, 1, 1);
-            dummy.updateMatrix();
-            railInst.setMatrixAt(ri++, dummy.matrix);
-          }
-          const cosR = Math.cos(f.rot);
-          const sinR = Math.sin(f.rot);
-          for (const frac of [-0.48, -0.16, 0.16, 0.48]) {
-            const off = frac * f.len;
-            dummy.position.set(f.x + off * cosR, f.y + 0.5, f.z - off * sinR);
-            dummy.rotation.set(0, f.rot, 0);
-            dummy.scale.set(1, 1, 1);
-            dummy.updateMatrix();
-            postInst.setMatrixAt(pi++, dummy.matrix);
-          }
+        const runs: FenceRun[] = fences.map((f) => {
+          const hx = Math.cos(f.rot) * f.len * 0.5;
+          const hz = -Math.sin(f.rot) * f.len * 0.5;
+          return { pts: [[f.x - hx, f.z - hz], [f.x + hx, f.z + hz]], style: 'picket' as const };
         });
-        railInst.instanceMatrix.needsUpdate = true;
-        postInst.instanceMatrix.needsUpdate = true;
-        scene.add(railInst, postInst);
+        buildFences(scene, runs, getTerrainHeight);
       }
 
       // --- Instanced Cottage Flowerbeds (green base + bright blossom clusters!) ---
