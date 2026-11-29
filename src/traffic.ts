@@ -1,9 +1,10 @@
 import * as THREE from 'three';
 import { OSM_DATA, getDrivableGroundY, getShorelineX, WATER_LEVEL } from './terrain';
+import { buildCarModel, type CarModelKind } from './carModels';
 
 const PAVED_ROAD_TYPES = new Set(['secondary', 'tertiary', 'unclassified', 'residential']);
 const MIN_ROUTE_LENGTH_M = 280;
-const MAX_ROUTES = 6;
+const MAX_ROUTES = 8;
 const RIGHT_LANE_OFFSET_M = 1.55;
 const UTURN_BULGE_M = 2.6;
 const ROUTE_SMOOTH_WINDOW_M = 3.5;
@@ -559,76 +560,6 @@ function buildPostVan(
   return { root, wheels };
 }
 
-function buildVillageCar(
-  mats: SharedMaterials,
-  geos: SharedGeometries,
-  bodyMat: THREE.MeshStandardMaterial
-): { root: THREE.Group; wheels: THREE.Object3D[] } {
-  const root = new THREE.Group();
-  root.rotation.order = 'YXZ';
-
-  // Lower trim & bumpers
-  addBox(root, geos.unitBox, mats.charcoal, 1.78, 0.2, 4.08, 0, 0.32, 0);
-  // Lower body shell
-  addBox(root, geos.unitBox, bodyMat, 1.76, 0.56, 3.98, 0, 0.68, 0);
-  // Cabin & roof (estate/hatchback silhouette)
-  addBox(root, geos.unitBox, bodyMat, 1.56, 0.54, 2.08, 0, 1.2, 0.26);
-  // Side & rear glass
-  addBox(root, geos.unitBox, mats.darkGlass, 1.59, 0.42, 1.88, 0, 1.18, 0.26, false);
-
-  // Angled front windshield & rear hatch glass
-  const frontGlass = addBox(
-    root,
-    geos.unitBox,
-    mats.darkGlass,
-    1.46,
-    0.58,
-    0.08,
-    0,
-    1.16,
-    -0.84,
-    false
-  );
-  frontGlass.rotation.x = -0.68;
-
-  const rearGlass = addBox(
-    root,
-    geos.unitBox,
-    mats.darkGlass,
-    1.44,
-    0.5,
-    0.08,
-    0,
-    1.18,
-    1.36,
-    false
-  );
-  rearGlass.rotation.x = 0.55;
-
-  // Headlights & red taillights
-  addBox(root, geos.lightLens, mats.headlight, 0.26, 0.14, 0.06, -0.62, 0.68, -2.01, false);
-  addBox(root, geos.lightLens, mats.headlight, 0.26, 0.14, 0.06, 0.62, 0.68, -2.01, false);
-  addBox(root, geos.lightLens, mats.taillight, 0.26, 0.14, 0.06, -0.62, 0.72, 2.01, false);
-  addBox(root, geos.lightLens, mats.taillight, 0.26, 0.14, 0.06, 0.62, 0.72, 2.01, false);
-
-  const wheels: THREE.Object3D[] = [];
-  const r = 0.32;
-  const wheelCoords: [number, number][] = [
-    [-0.84, -1.24],
-    [0.84, -1.24],
-    [-0.84, 1.24],
-    [0.84, 1.24],
-  ];
-  for (const [wx, wz] of wheelCoords) {
-    const w = makeWheel(r, 0.22, mats.tire, mats.silverRim, geos);
-    w.position.set(wx, r, wz);
-    wheels.push(w);
-    root.add(w);
-  }
-
-  return { root, wheels };
-}
-
 function buildCyclist(
   mats: SharedMaterials,
   geos: SharedGeometries,
@@ -998,22 +929,34 @@ export class BavarianTrafficSystem {
       kind: VehicleKind;
       speedMin: number;
       speedMax: number;
-      carMat?: THREE.MeshStandardMaterial;
+      model?: CarModelKind;
+      paint?: number;
       jerseyMat?: THREE.MeshStandardMaterial;
       helmetMat?: THREE.MeshStandardMaterial;
     }[] = [
       { kind: 'tractor', speedMin: 18 / 3.6, speedMax: 22 / 3.6 },
-      { kind: 'van', speedMin: 36 / 3.6, speedMax: 42 / 3.6 },
-      { kind: 'car', speedMin: 38 / 3.6, speedMax: 46 / 3.6, carMat: this.mats.carSilver },
+      { kind: 'car', speedMin: 30 / 3.6, speedMax: 36 / 3.6, model: 'bus', paint: 0xf2f3f0 },
+      { kind: 'car', speedMin: 38 / 3.6, speedMax: 46 / 3.6, model: 'hatch', paint: 0xc5cdd6 },
       { kind: 'cyclist', speedMin: 16 / 3.6, speedMax: 20 / 3.6, jerseyMat: this.mats.jerseyCoral, helmetMat: this.mats.helmetYellow },
-      { kind: 'car', speedMin: 38 / 3.6, speedMax: 46 / 3.6, carMat: this.mats.carBurgundy },
-      { kind: 'tractor', speedMin: 18 / 3.6, speedMax: 22 / 3.6 },
-      { kind: 'car', speedMin: 38 / 3.6, speedMax: 46 / 3.6, carMat: this.mats.carNavy },
+      { kind: 'car', speedMin: 38 / 3.6, speedMax: 46 / 3.6, model: 'estate', paint: 0x8a1c2e },
       { kind: 'van', speedMin: 36 / 3.6, speedMax: 42 / 3.6 },
-      { kind: 'car', speedMin: 38 / 3.6, speedMax: 46 / 3.6, carMat: this.mats.carForest },
+      { kind: 'car', speedMin: 34 / 3.6, speedMax: 40 / 3.6, model: 'camper', paint: 0x2f7d74 },
+      { kind: 'car', speedMin: 38 / 3.6, speedMax: 46 / 3.6, model: 'suv', paint: 0x1f2a36 },
+      { kind: 'tractor', speedMin: 18 / 3.6, speedMax: 22 / 3.6 },
+      { kind: 'car', speedMin: 38 / 3.6, speedMax: 46 / 3.6, model: 'city', paint: 0xd6452f },
+      { kind: 'car', speedMin: 34 / 3.6, speedMax: 42 / 3.6, model: 'pickup', paint: 0x5d6b3a },
+      { kind: 'car', speedMin: 36 / 3.6, speedMax: 44 / 3.6, model: 'roadster', paint: 0xe9e0c8 },
+      { kind: 'car', speedMin: 38 / 3.6, speedMax: 46 / 3.6, model: 'estate', paint: 0x1f3b63 },
       { kind: 'cyclist', speedMin: 16 / 3.6, speedMax: 20 / 3.6, jerseyMat: this.mats.jerseyTeal, helmetMat: this.mats.helmetCyan },
+      { kind: 'car', speedMin: 38 / 3.6, speedMax: 46 / 3.6, model: 'hatch', paint: 0x24543a },
+      { kind: 'van', speedMin: 36 / 3.6, speedMax: 42 / 3.6 },
+      { kind: 'car', speedMin: 38 / 3.6, speedMax: 46 / 3.6, model: 'city', paint: 0xf1c232 },
+      { kind: 'car', speedMin: 38 / 3.6, speedMax: 46 / 3.6, model: 'suv', paint: 0xe8e8e4 },
+      { kind: 'car', speedMin: 34 / 3.6, speedMax: 40 / 3.6, model: 'camper', paint: 0xc0392b },
+      { kind: 'car', speedMin: 38 / 3.6, speedMax: 46 / 3.6, model: 'hatch', paint: 0x3d4f73 },
+      { kind: 'car', speedMin: 30 / 3.6, speedMax: 36 / 3.6, model: 'bus', paint: 0xf2f3f0 },
+      { kind: 'car', speedMin: 36 / 3.6, speedMax: 44 / 3.6, model: 'roadster', paint: 0x8e1b1b },
     ];
-
     const routeCount = this.routes.length;
     const perRouteSlots = new Array<number>(routeCount).fill(0);
 
@@ -1107,7 +1050,12 @@ export class BavarianTrafficSystem {
           yaw,
         };
       } else if (spec.kind === 'car') {
-        const built = buildVillageCar(this.mats, this.geos, spec.carMat ?? this.mats.carSilver);
+        const built = buildCarModel(
+          spec.model ?? 'hatch',
+          spec.paint ?? 0xc5cdd6,
+          { headlight: this.mats.headlight, taillight: this.mats.taillight, tire: this.mats.tire, rim: this.mats.silverRim },
+          i
+        );
         built.root.position.set(posX, posY, posZ);
         built.root.rotation.y = yaw;
         this.scene.add(built.root);
@@ -1115,7 +1063,7 @@ export class BavarianTrafficSystem {
           kind: 'car',
           root: built.root,
           wheels: built.wheels,
-          wheelRadius: 0.32,
+          wheelRadius: built.wheelRadius,
           routeIdx,
           s,
           dir,

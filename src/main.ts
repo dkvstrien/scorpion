@@ -3008,6 +3008,7 @@ class ScorpionGame {
       },
       groundY: (x: number, z: number) => getTerrainHeight(x, z),
       debugScene: () => this.scene,
+      debugWorld: () => this.realWorld,
       renderInfo: () => ({ ...this.renderer.info.render, geometries: this.renderer.info.memory.geometries }),
       activePos: () => {
         const p = this.vehicles.getActivePosition(this.tractor.chassisBody.position as unknown as THREE.Vector3);
