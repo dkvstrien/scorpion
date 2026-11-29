@@ -10,6 +10,8 @@ import {
   WATER_LEVEL
 } from './terrain';
 import { WeipertshausenDairyBarn } from './dairyBarn';
+import { BavarianCanopySystem } from './foliage';
+import { VillageGardensAndLife } from './villageLife';
 import {
   createAsphaltTexture,
   createBaroqueChurchTexture,
@@ -819,6 +821,8 @@ export class RealMuensingWorld {
   public riedDepotPos = new THREE.Vector3(-262, 0, 403.5);
   public edekaMarketPos = new THREE.Vector3(1582.5, 0, 906.0);
   public dairyBarn!: WeipertshausenDairyBarn;
+  public canopy!: BavarianCanopySystem;
+  public villageGardens!: VillageGardensAndLife;
   private currentNightAmount = 0;
 
   private sailboats: { group: THREE.Group; basePos: THREE.Vector3; phase: number; driftAmp: number }[] = [];
@@ -867,7 +871,9 @@ export class RealMuensingWorld {
     this.dairyBarn = new WeipertshausenDairyBarn(scene, world, groundMat, (minX, maxX, minY, maxY, minZ, maxZ) => {
       this.camBoxes.push({ minX, maxX, minY, maxY, minZ, maxZ });
     });
-    this.buildMultiSpeciesBavarianForests(scene);
+    // Real Bavaria 20cm Aerial + OSM Chunked 3D/Impostor Forests (~14,700 trees + ~7,800 bushes) + Village Gardens!
+    this.canopy = new BavarianCanopySystem(scene);
+    this.villageGardens = new VillageGardensAndLife(scene);
     buildBavarianWorldDetails(scene);
     this.buildInteractivePropsAndCars();
     this.buildDestructibleTreesAndLamps();
@@ -876,6 +882,7 @@ export class RealMuensingWorld {
 
   public setNightMode(nightAmount: number): void {
     this.currentNightAmount = nightAmount;
+    this.villageGardens?.setNightMode(nightAmount);
     this.warmWindowMat.emissiveIntensity = 0.22 + nightAmount * 1.65;
     this.lampBulbMat.emissiveIntensity = 0.45 + nightAmount * 3.6;
     for (const mat of this.litFacadeMats) {
@@ -2864,27 +2871,59 @@ export class RealMuensingWorld {
   }
 
   private buildPedestrians(): void {
-    const jacketColors = [0x2d6638, 0xc9422c, 0x1b6db8, 0xdba624, 0x6b3e5e];
-    const trouserMat = new THREE.MeshStandardMaterial({ color: 0x3b2c20, roughness: 0.9 });
+    const jacketColors = [0x2d6638, 0xc9422c, 0x1b6db8, 0xdba624, 0x6b3e5e, 0x3b7a8c, 0x9e532b, 0x456b2e];
+    const trouserColors = [0x3b2c20, 0x2a3b52, 0x4d463c, 0x263826];
+    const hairColors = [0x3a2618, 0x7a552e, 0xc29a4b, 0x201c1a, 0x9c9994];
     const skinMat = new THREE.MeshStandardMaterial({ color: 0xf2c59d, roughness: 0.75 });
+    const dogFurColors = [0xa86f3c, 0x3d2e22, 0xd9c298];
 
+    // 32 lively stylized Bavarian villagers across every village, farmyard, lakeside & country lane!
     const spots: [number, number][] = [
+      // Münsing village center, Church, Altwirt & EDEKA
       [REAL_SPOTS.muensingChurch.x + 22, REAL_SPOTS.muensingChurch.z + 24],
+      [REAL_SPOTS.muensingChurch.x - 14, REAL_SPOTS.muensingChurch.z + 18],
       [REAL_SPOTS.muensingAltwirt.x - 10, REAL_SPOTS.muensingAltwirt.z - 12],
       [REAL_SPOTS.muensingAltwirt.x + 16, REAL_SPOTS.muensingAltwirt.z - 14],
+      [REAL_SPOTS.muensingAltwirt.x + 4, REAL_SPOTS.muensingAltwirt.z + 22],
       [REAL_SPOTS.edeka.x - 6, REAL_SPOTS.edeka.z + 6],
+      [REAL_SPOTS.edeka.x - 20, REAL_SPOTS.edeka.z - 18],
+      [1312, 982],
+      [1495, 1020],
+      // Ammerland lakeshore, Sebald Pier & Schloss
       [REAL_SPOTS.sebaldPier.x - 4, REAL_SPOTS.sebaldPier.z + 8],
       [REAL_SPOTS.sebaldPier.x + 4, REAL_SPOTS.sebaldPier.z - 6],
+      [REAL_SPOTS.sebaldPier.x + 14, REAL_SPOTS.sebaldPier.z + 26],
       [REAL_SPOTS.schlossAmmerland.x + 18, REAL_SPOTS.schlossAmmerland.z + 4],
+      [REAL_SPOTS.schlossAmmerland.x + 36, REAL_SPOTS.schlossAmmerland.z - 22],
+      [-980, 790],
+      // Wimpasing & Home Farm neighborhood
       [-278, 932],
       [-282, 888],
-      [488, -1200]
+      [-245, 868],
+      [-352, 945],
+      // Ried Co-op & village
+      [REAL_SPOTS.ried.x + 20, REAL_SPOTS.ried.z - 14],
+      [REAL_SPOTS.ried.x + 34, REAL_SPOTS.ried.z - 30],
+      [-252, 412],
+      // Weipertshausen hamlet & Dairy Barn neighborhood
+      [488, -1200],
+      [476, -1160],
+      [462, -1238],
+      [502, -1124],
+      [598, -714], // Farm worker near Weipertshausen Dairy Barn yard
+      [612, -736], // Farmer near East Workshop doors
+      [564, -708], // Near Dairy Barn milk room / calf hutches
+      [525, -940], // Hiker along Weipertshausener Straße
+      [810, 420],  // Hiker along Münsinger Straße
+      [1050, 740]  // Dog walker approaching Münsing
     ];
 
     spots.forEach(([px, pz], idx) => {
       const py = getTerrainHeight(px, pz);
       const g = new THREE.Group();
       const coatMat = new THREE.MeshStandardMaterial({ color: jacketColors[idx % jacketColors.length], roughness: 0.8 });
+      const trouserMat = new THREE.MeshStandardMaterial({ color: trouserColors[idx % trouserColors.length], roughness: 0.9 });
+      const hairMat = new THREE.MeshStandardMaterial({ color: hairColors[idx % hairColors.length], roughness: 0.88 });
 
       const torso = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.62, 0.28), coatMat);
       torso.position.y = 1.04;
@@ -2893,6 +2932,45 @@ export class RealMuensingWorld {
       const head = new THREE.Mesh(new THREE.SphereGeometry(0.2, 8, 6), skinMat);
       head.position.y = 1.54;
       g.add(head);
+
+      // Stylized hair cap or Bavarian sun/felt hat
+      if (idx % 3 === 0) {
+        const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.34, 0.04, 10), hairMat);
+        brim.position.y = 1.66;
+        const crown = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.21, 0.14, 10), hairMat);
+        crown.position.y = 1.74;
+        g.add(brim, crown);
+      } else {
+        const hair = new THREE.Mesh(new THREE.SphereGeometry(0.215, 8, 6, 0, Math.PI * 2, 0, Math.PI * 0.58), hairMat);
+        hair.position.y = 1.56;
+        g.add(hair);
+      }
+
+      // Hiking backpack on every 3rd villager!
+      if (idx % 3 === 1) {
+        const pack = new THREE.Mesh(
+          new THREE.BoxGeometry(0.34, 0.44, 0.18),
+          new THREE.MeshStandardMaterial({ color: idx % 2 === 0 ? 0xc45824 : 0x2c4b6e, roughness: 0.85 })
+        );
+        pack.position.set(0, 1.08, -0.22);
+        g.add(pack);
+      }
+
+      // Companion dog trotting right beside every 5th villager!
+      if (idx % 5 === 2) {
+        const dogMat = new THREE.MeshStandardMaterial({ color: dogFurColors[idx % dogFurColors.length], roughness: 0.9 });
+        const dog = new THREE.Group();
+        const dBody = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.24, 0.56), dogMat);
+        dBody.position.y = 0.34;
+        const dHead = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.18, 0.22), dogMat);
+        dHead.position.set(0, 0.48, 0.3);
+        const dTail = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.2, 0.06), dogMat);
+        dTail.position.set(0, 0.46, -0.3);
+        dTail.rotation.x = -0.5;
+        dog.add(dBody, dHead, dTail);
+        dog.position.set(0.68, 0, 0.25);
+        g.add(dog);
+      }
 
       const leftLeg = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.64, 0.16), trouserMat);
       leftLeg.position.set(-0.12, 0.36, 0);
@@ -2989,6 +3067,7 @@ export class RealMuensingWorld {
       b.group.rotation.z = Math.sin(elapsed * 1.1 + b.phase) * 0.06;
     }
     this.dairyBarn.update(dt, this.currentNightAmount);
+    this.canopy.update(tractorPos.x, tractorPos.z);
 
     for (const d of this.destructibles) {
       if (d.toppled) continue;
