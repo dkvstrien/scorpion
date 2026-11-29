@@ -3007,6 +3007,8 @@ class ScorpionGame {
         this.debugCam = pos && target ? [pos[0], pos[1], pos[2], target[0], target[1], target[2]] : null;
       },
       groundY: (x: number, z: number) => getTerrainHeight(x, z),
+      debugScene: () => this.scene,
+      renderInfo: () => ({ ...this.renderer.info.render, geometries: this.renderer.info.memory.geometries }),
       activePos: () => {
         const p = this.vehicles.getActivePosition(this.tractor.chassisBody.position as unknown as THREE.Vector3);
         return [p.x, p.y, p.z];

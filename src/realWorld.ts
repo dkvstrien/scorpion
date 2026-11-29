@@ -3,15 +3,21 @@ import * as CANNON from 'cannon-es';
 import {
   FARM_YARD_CENTER,
   getShorelineX,
+  getSurfaceType,
   getTerrainHeight,
   OSM_DATA,
   REAL_SPOTS,
   SEBALD_PIER,
-  WATER_LEVEL
+  WATER_LEVEL,
+  WORLD_MAX_X,
+  WORLD_MAX_Z,
+  WORLD_MIN_X,
+  WORLD_MIN_Z
 } from './terrain';
 import { WeipertshausenDairyBarn } from './dairyBarn';
 import { buildBirchGeometry, buildBroadleafGeometry, buildPineGeometry, buildSpruceGeometry, createFoliageMaterial } from './treeKit';
 import { BavarianCanopySystem } from './foliage';
+import { MeadowGrass } from './grass';
 import { VillageGardensAndLife } from './villageLife';
 import { BavarianWildlife } from './wildlife';
 import { BavarianVignettes } from './vignettes';
@@ -1129,6 +1135,9 @@ export class RealMuensingWorld {
   public edekaMarketPos = new THREE.Vector3(1582.5, 0, 906.0);
   public dairyBarn!: WeipertshausenDairyBarn;
   public canopy!: BavarianCanopySystem;
+  public grass!: MeadowGrass;
+  private grassObbCount = -1;
+  private grassExclusions: BuildingObb[] = [];
   public villageGardens!: VillageGardensAndLife;
   public wildlife!: BavarianWildlife;
   public vignettes!: BavarianVignettes;
@@ -1187,6 +1196,16 @@ export class RealMuensingWorld {
     });
     // Real Bavaria 20cm Aerial + OSM Chunked 3D/Impostor Forests (~14,700 trees + ~7,800 bushes), Village Gardens, Wildlife & Vignettes!
     this.canopy = new BavarianCanopySystem(scene);
+    {
+      const midX = (WORLD_MIN_X + WORLD_MAX_X) * 0.5;
+      const midZ = (WORLD_MIN_Z + WORLD_MAX_Z) * 0.5;
+      this.grass = new MeadowGrass(scene, getTerrainHeight, (x, z) => getSurfaceType(x, z) === 'grass', WATER_LEVEL, [
+        { file: './map/dop_nw.jpg', minX: WORLD_MIN_X, maxX: midX, minZ: WORLD_MIN_Z, maxZ: midZ },
+        { file: './map/dop_ne.jpg', minX: midX, maxX: WORLD_MAX_X, minZ: WORLD_MIN_Z, maxZ: midZ },
+        { file: './map/dop_sw.jpg', minX: WORLD_MIN_X, maxX: midX, minZ: midZ, maxZ: WORLD_MAX_Z },
+        { file: './map/dop_se.jpg', minX: midX, maxX: WORLD_MAX_X, minZ: midZ, maxZ: WORLD_MAX_Z }
+      ]);
+    }
     this.villageGardens = new VillageGardensAndLife(scene);
     this.wildlife = new BavarianWildlife(scene);
     this.vignettes = new BavarianVignettes(scene);
@@ -1227,6 +1246,7 @@ export class RealMuensingWorld {
       entry.mat.color.copy(entry.baseColor).lerp(this.roofSnowColor, snowAmount * 0.72);
     }
     this.canopy?.setSeason(snowAmount, autumnAmount);
+    this.grass?.setSeason(snowAmount, autumnAmount);
     this.vignettes?.setSeason(snowAmount);
   }
 
@@ -1660,6 +1680,15 @@ export class RealMuensingWorld {
     d: number,
     rotY = 0
   ): void {
+    this.grassExclusions.push({
+      x: cx,
+      z: cz,
+      hw: w * 0.5,
+      hd: d * 0.5,
+      cos: Math.cos(rotY),
+      sin: Math.sin(rotY),
+      boundR: Math.hypot(w, d) * 0.5
+    });
     const tex = createCrispGravelPadTexture(Math.max(4, Math.round(w / 4)), Math.max(4, Math.round(d / 4)));
     const geo = new THREE.PlaneGeometry(w, d, 14, 14);
     geo.rotateX(-Math.PI / 2);
@@ -3409,6 +3438,11 @@ export class RealMuensingWorld {
     }
     this.dairyBarn.update(dt, this.currentNightAmount);
     this.canopy.update(tractorPos.x, tractorPos.z);
+    if (this.grassObbCount !== this.buildingObbs.length) {
+      this.grassObbCount = this.buildingObbs.length;
+      this.grass.setObstacles([...this.buildingObbs, ...this.grassExclusions]);
+    }
+    this.grass.update(tractorPos.x, tractorPos.z);
     this.wildlife.update(dt, elapsed, tractorPos);
     this.vignettes.update(dt, elapsed, tractorPos, this.currentNightAmount);
     this.traffic.update(dt, elapsed, tractorPos, tractorSpeed);
