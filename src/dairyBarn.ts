@@ -4,7 +4,7 @@ import { DAIRY_BARN_CENTER, DAIRY_BARN_Y, getTerrainHeight } from './terrain';
 
 /**
  * 1:1 Survey-Accurate, Drive-Through Weipertshausen Freestall Dairy Barn
- * Built on official Bavarian LoD2 dimensions (27.10 m × 59.40 m + SW milk-room wing,
+ * Built on official Bavarian LoD2 dimensions (27.10 m × 59.40 m + SW timber hay wing, SE milk-room block,
  * 5.05 m eaves, 9.96 m ridge, ~20° pitch) with open North & South roller doors so the
  * Claas Scorpion can drive straight through the 4.5 m concrete feed alley (Futtertisch).
  */
@@ -150,6 +150,7 @@ export class WeipertshausenDairyBarn {
     const matHutch = new THREE.MeshStandardMaterial({ color: 0xeaeae6, roughness: 0.52 });
     const matBucketG = new THREE.MeshStandardMaterial({ color: 0x1f9e34, roughness: 0.4 });
     const matBucketY = new THREE.MeshStandardMaterial({ color: 0xe3be1c, roughness: 0.4 });
+    const matBucketPink = new THREE.MeshStandardMaterial({ color: 0xd8418c, roughness: 0.4 });
     const matSlurry = new THREE.MeshStandardMaterial({ color: 0x3b3835, roughness: 0.82 });
     const matWhiteDoor = new THREE.MeshStandardMaterial({ color: 0xdce0e3, roughness: 0.48, metalness: 0.12 });
     const matGlassDark = new THREE.MeshStandardMaterial({ color: 0x2a3b4c, roughness: 0.18, metalness: 0.3 });
@@ -311,8 +312,8 @@ export class WeipertshausenDairyBarn {
     addBox(DAIRY_BARN_HALF_W, kneeH + curtH * 0.5, 0, 0.06, curtH, DAIRY_BARN_LEN, this.curtainMat);
     addCollider(DAIRY_BARN_HALF_W, EAVE_H * 0.5, 0, 0.45, EAVE_H, DAIRY_BARN_LEN);
 
-    // West wall north of SW milk-room block (lz: -29.7 to +22.2)
-    const westLen = DAIRY_BARN_LEN - 7.5;
+    // West wall full length (the old interior milk-room block in the SW corner is gone; calf pens sit there)
+    const westLen = DAIRY_BARN_LEN;
     const westCz = -DAIRY_BARN_LEN * 0.5 + westLen * 0.5;
     addBox(-DAIRY_BARN_HALF_W, kneeH * 0.5, westCz, 0.24, kneeH, westLen, matConcreteWall);
     addBox(-DAIRY_BARN_HALF_W, kneeH + curtH * 0.5, westCz, 0.06, curtH, westLen, this.curtainMat);
@@ -354,53 +355,96 @@ export class WeipertshausenDairyBarn {
     buildGableWall(DAIRY_BARN_LEN * 0.5, -DAIRY_BARN_HALF_W, DAIRY_BARN_HALF_W);
     buildGableWall(-DAIRY_BARN_LEN * 0.5, -DAIRY_BARN_HALF_W, DAIRY_BARN_HALF_W);
 
-    // 6. SW WING: WHITE PLASTERED MILK ROOM / OFFICE BLOCK + CALF HUTCHES OUTSIDE
+    // 6. LAYOUT FROM THE 29 NOV 2026 WALKTHROUGH (matches the Blender walkthrough model):
+    //    SW wing = dark-timber hay & straw bay with a half-open sliding door on its east face;
+    //    SE corner = white-plastered milk room / workshop / office block with its real doors and windows;
+    //    8 calf hutches along the south yard.
+    const southZ = DAIRY_BARN_LEN * 0.5; // +29.7 (south gable)
     const wingX0 = -DAIRY_BARN_HALF_W;
-    const wingX1 = -DAIRY_BARN_HALF_W + SW_WING_W; // -7.09 m (leaves clear passage into feed alley at -8.05? Wait: push wing east edge to -8.10 inside so door is wide open!)
-    const wingCx = (wingX0 + -8.1) * 0.5;
-    const wingInW = 8.1 - 0.0; // -13.55 to -8.10 = 5.45 m inside
-    const wingW = Math.min(SW_WING_W, DAIRY_BARN_HALF_W - 8.1); // 5.45 m (keeps full 4.4 m South door unobstructed!)
-    const wingZ0 = DAIRY_BARN_LEN * 0.5 - 7.5; // +22.2 inside
-    const wingZ1 = DAIRY_BARN_LEN * 0.5 + SW_WING_EXT; // +35.87 outside
-    const wingLen = wingZ1 - wingZ0;
+    const wingW = Math.min(SW_WING_W, DAIRY_BARN_HALF_W - 8.1); // 5.45 m keeps the 4.4 m south door clear
+    const wingX1 = wingX0 + wingW;
+    const wingZ0 = southZ;
+    const wingZ1 = southZ + SW_WING_EXT; // +35.87
     const wingCz = (wingZ0 + wingZ1) * 0.5;
-    const blockH = 3.55;
-
-    addBox(wingX0 + wingW * 0.5, blockH * 0.5, wingCz, wingW, blockH, wingLen, matPlaster, 0, 0, 0, true);
-    addCollider(wingX0 + wingW * 0.5, blockH * 0.5, wingCz, wingW, blockH, wingLen);
-    // Warm milk-room windows on East exterior face of SW wing
-    for (const wz of [31.6, 34.1]) {
-      addBox(wingX0 + wingW + 0.03, 2.25, wz, 0.08, 1.05, 1.35, this.windowMat);
+    const wallH = 4.2;
+    // west & south timber walls (solid), east face: lintel + jamb + half-open sliding door
+    addBox(wingX0 + 0.11, wallH * 0.5, wingCz, 0.22, wallH, SW_WING_EXT, matTimberGable, 0, 0, 0, true);
+    addBox(wingX0 + wingW * 0.5, wallH * 0.5, wingZ1 - 0.11, wingW, wallH, 0.22, matTimberGable, 0, 0, 0, true);
+    addBox(wingX1 - 0.11, 3.95, wingCz, 0.22, 0.5, SW_WING_EXT, matTimberGable, 0, 0, 0, true);
+    addBox(wingX1 - 0.11, 1.85, wingZ0 + 0.6, 0.22, 3.7, 1.2, matTimberGable, 0, 0, 0, true);
+    addBox(wingX1 + 0.03, 2.4, wingZ0 + 0.6, 0.06, 0.55, 0.55, matGlassDark);
+    // sliding door panel, slid halfway north so the bales show through the opening
+    addBox(wingX1 + 0.16, 1.8, wingZ0 + 2.2, 0.1, 3.6, 2.9, matTimberDark, 0, 0, 0, true);
+    addBox(wingX1 + 0.2, 3.82, wingCz, 0.14, 0.18, SW_WING_EXT + 0.2, matGalv);
+    addCollider(wingX0 + 0.11, wallH * 0.5, wingCz, 0.22, wallH, SW_WING_EXT);
+    addCollider(wingX0 + wingW * 0.5, wallH * 0.5, wingZ1 - 0.11, wingW, wallH, 0.22);
+    addCollider(wingX1 - 0.11, 1.85, wingZ0 + 0.6, 0.22, 3.7, 1.2);
+    // stacked round hay & straw bales inside, plus a loose hay mound and a fluorescent tube
+    for (let tier = 0; tier < 2; tier++) {
+      for (let k = 0; k < 3; k++) {
+        const bale = new THREE.Mesh(new THREE.CylinderGeometry(0.72, 0.72, 1.2, 16), matStraw);
+        bale.rotation.z = Math.PI / 2;
+        bale.position.set(wingX0 + 1.0 + tier * 0.1, 0.72 + tier * 1.4, wingZ0 + 1.3 + k * 1.55);
+        bale.castShadow = true;
+        this.root.add(bale);
+      }
     }
-    // Yellow painted milk-room wall facing north into the barn
-    addBox(wingX0 + wingW * 0.5, 2.2, wingZ0 - 0.04, wingW - 0.2, 2.2, 0.08, matYellow);
-    // Upper timber gable above white plaster SW wing
-    addBox(wingX0 + wingW * 0.5, blockH + 1.3, wingZ1, wingW, 2.6, 0.22, matTimberGable);
-    addBox(wingX0 + wingW, blockH + 1.4, DAIRY_BARN_LEN * 0.5 + SW_WING_EXT * 0.5, 0.22, 2.8, SW_WING_EXT, matTimberGable);
-    addBox(wingX0, blockH + 0.75, wingCz, 0.22, 1.5, wingLen, matTimberGable);
-    void wingX1;
-    void wingCx;
-    void wingInW;
+    const mound = new THREE.Mesh(new THREE.ConeGeometry(1.4, 1.2, 12), matStraw);
+    mound.position.set(wingX1 - 1.6, 0.6, wingZ1 - 1.6);
+    this.root.add(mound);
+    addBox(wingX0 + wingW * 0.5, 3.55, wingZ1 - 1.4, 0.12, 0.07, 1.35, this.windowMat);
 
-    // 4 White Arched Calf Hutches + Metal Pens + Green/Yellow Buckets neatly lined along South gable East of open doorway
-    // (leaves the entire South feed-alley entrance completely clear for driving the Scorpion straight inside!)
-    for (let i = 0; i < 4; i++) {
-      const hx = -1.8 + i * 1.55;
-      const hz = DAIRY_BARN_LEN * 0.5 + 1.2;
+    // SE white-plastered block (x 6.30..13.55, from the south gable 14.5 m north)
+    const seX0 = 6.3;
+    const seX1 = DAIRY_BARN_HALF_W;
+    const seZ0 = southZ - 14.5; // +15.2
+    const seW = seX1 - seX0;
+    const seCx = (seX0 + seX1) * 0.5;
+    const seCz = (seZ0 + southZ) * 0.5;
+    const coreH = 3.6;
+    // south & east outer plaster walls, interior partition walls and a flat top so nothing shows inside
+    addBox(seCx, coreH * 0.5, southZ + 0.14, seW, coreH, 0.26, matPlaster, 0, 0, 0, true);
+    addBox(seX1 + 0.14, coreH * 0.5, seCz, 0.26, coreH, 14.5, matPlaster, 0, 0, 0, true);
+    addBox(seCx, coreH * 0.5, seZ0, seW, coreH, 0.22, matPlaster);
+    addBox(seX0, 0.85, seCz, 0.22, 1.7, 14.5, matConcreteWall);
+    addBox(seX0, 2.65, seCz, 0.22, 1.9, 14.5, matYellow);
+    addBox(seCx, coreH + 0.05, seCz, seW, 0.12, 14.5, matConcreteWall);
+    addCollider(seCx, coreH * 0.5, seCz, seW, coreH, 14.5);
+    // south windows behind the hutches
+    for (const wx of [8.6, 11.4]) addBox(wx, 2.05, southZ + 0.29, 1.15, 1.2, 0.06, this.windowMat);
+    // east face (from south to north): brown double milk-tanker doors, half-glazed workshop door,
+    // tall double doors with upper glazing, small office window, white plastic barrel
+    const eastX = seX1 + 0.29;
+    const zFromSouth = (d: number): number => southZ - d;
+    addBox(eastX, 1.15, zFromSouth(2.6), 0.06, 2.25, 2.15, matTimberDark);
+    addBox(eastX + 0.01, 1.15, zFromSouth(2.6), 0.03, 2.25, 0.06, matGalv);
+    addBox(eastX, 0.65, zFromSouth(5.15), 0.06, 1.25, 1.0, matTimberDark);
+    addBox(eastX, 1.72, zFromSouth(5.15), 0.06, 0.8, 0.96, matGlassDark);
+    addBox(eastX, 0.85, zFromSouth(8.8), 0.06, 1.65, 2.58, matTimberDark);
+    for (const d of [8.15, 9.45]) addBox(eastX, 2.28, zFromSouth(d), 0.06, 1.05, 1.16, this.windowMat);
+    addBox(eastX, 1.85, zFromSouth(12.1), 0.06, 1.05, 1.25, this.windowMat);
+    const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.3, 1.04, 14), matHopper);
+    barrel.position.set(eastX + 0.5, 0.52, zFromSouth(3.85));
+    barrel.castShadow = true;
+    this.root.add(barrel);
+
+    // 8 white arched calf hutches with pens & buckets: four in front of the timber gable, four in front of the SE block
+    const hutchXs = [-1.8, -0.25, 1.3, 2.85, 7.3, 8.85, 10.4, 11.95];
+    hutchXs.forEach((hx, i) => {
+      const hz = southZ + 1.2;
       addBox(hx, 0.52, hz, 1.22, 1.04, 1.9, matHutch, 0, 0, 0, true);
       const arch = new THREE.Mesh(new THREE.CylinderGeometry(0.61, 0.61, 1.9, 10), matHutch);
       arch.rotation.x = Math.PI / 2;
       arch.position.set(hx, 0.9, hz);
       this.root.add(arch);
-      // Metal pen extending South (+Z) into yard
       addBox(hx - 0.58, 0.52, hz + 1.65, 0.04, 0.06, 1.4, matGalv);
       addBox(hx + 0.58, 0.52, hz + 1.65, 0.04, 0.06, 1.4, matGalv);
       addBox(hx, 0.52, hz + 2.35, 1.18, 1.0, 0.04, matGalv);
-      // Colorful hanging calf bucket
-      const bkt = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.11, 0.28, 10), i % 2 === 0 ? matBucketG : matBucketY);
+      const bucketMat = i >= 6 ? matBucketPink : i % 2 === 0 ? matBucketG : matBucketY;
+      const bkt = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.11, 0.28, 10), bucketMat);
       bkt.position.set(hx, 0.72, hz + 2.48);
       this.root.add(bkt);
-    }
+    });
 
     // 7. FEED CURBS, TMR SILAGE WINDROWS & INSTANCED HEADLOCK FENCES (DRIVE-THROUGH GUARDRAILS!)
     for (const [fx, sign] of [
