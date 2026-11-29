@@ -18,6 +18,7 @@ import { WeipertshausenDairyBarn } from './dairyBarn';
 import { buildBirchGeometry, buildBroadleafGeometry, buildPineGeometry, buildSpruceGeometry, createFoliageMaterial } from './treeKit';
 import { BavarianCanopySystem } from './foliage';
 import { MeadowGrass } from './grass';
+import { HaflingerPaddock } from './horses';
 import { VillageGardensAndLife } from './villageLife';
 import { BavarianWildlife } from './wildlife';
 import { BavarianVignettes } from './vignettes';
@@ -1138,6 +1139,8 @@ export class RealMuensingWorld {
   public grass!: MeadowGrass;
   private grassObbCount = -1;
   private grassExclusions: BuildingObb[] = [];
+  private collidersLoaded = false;
+  private horsePaddock: HaflingerPaddock | null = null;
   public villageGardens!: VillageGardensAndLife;
   public wildlife!: BavarianWildlife;
   public vignettes!: BavarianVignettes;
@@ -1659,10 +1662,35 @@ export class RealMuensingWorld {
         for (const [x, y, z, w, h, d, rotY] of boxes) {
           this.addStaticBox(world, groundMat, x, y, z, w, h, d, rotY ?? 0);
         }
+        this.collidersLoaded = true;
       })
       .catch(() => {
         // colliders optional fallback
       });
+  }
+
+  /** Haflinger paddock on the first open, level meadow found in a ring around the home farm. */
+  private createHorsePaddock(): HaflingerPaddock {
+    const blockedBy = (x: number, z: number, list: BuildingObb[], pad: number): boolean => {
+      for (const o of list) {
+        const dx = x - o.x;
+        const dz = z - o.z;
+        if (dx * dx + dz * dz > (o.boundR + pad) * (o.boundR + pad)) continue;
+        const lx = dx * o.cos - dz * o.sin;
+        const lz = dx * o.sin + dz * o.cos;
+        if (Math.abs(lx) < o.hw + pad && Math.abs(lz) < o.hd + pad) return true;
+      }
+      return false;
+    };
+    const candidates: [number, number, number][] = [];
+    for (let r = 75; r <= 220; r += 15) {
+      for (let k = 0; k < 16; k++) {
+        const a = (k / 16) * Math.PI * 2;
+        candidates.push([FARM_YARD_CENTER.x + Math.cos(a) * r, FARM_YARD_CENTER.z + Math.sin(a) * r, a]);
+      }
+    }
+    const all = [...this.buildingObbs, ...this.grassExclusions];
+    return new HaflingerPaddock(this.scene, getTerrainHeight, candidates, (x, z) => getSurfaceType(x, z) === 'grass' && !blockedBy(x, z, all, 3));
   }
 
   /**
@@ -3443,6 +3471,8 @@ export class RealMuensingWorld {
       this.grass.setObstacles([...this.buildingObbs, ...this.grassExclusions]);
     }
     this.grass.update(tractorPos.x, tractorPos.z);
+    if (!this.horsePaddock && this.collidersLoaded) this.horsePaddock = this.createHorsePaddock();
+    this.horsePaddock?.update(dt, elapsed, tractorPos.x, tractorPos.z, tractorSpeed);
     this.wildlife.update(dt, elapsed, tractorPos);
     this.vignettes.update(dt, elapsed, tractorPos, this.currentNightAmount);
     this.traffic.update(dt, elapsed, tractorPos, tractorSpeed);
