@@ -1,5 +1,13 @@
 import * as THREE from 'three';
 import { getTerrainHeight } from './terrain';
+import {
+  buildBirchGeometry,
+  buildBroadleafGeometry,
+  buildBushGeometry,
+  buildPineGeometry,
+  buildSpruceGeometry,
+  createFoliageMaterial
+} from './treeKit';
 
 /**
  * High-Performance Spatial-Chunked 3D + Distant Impostor Foliage System
@@ -27,123 +35,8 @@ const IMPOSTOR_MIN_RADIUS = 265; // Slight overlap with 3D zone so distant trees
 const MAX_NEAR_SPRUCE = 2200;
 const MAX_NEAR_PINE = 1100;
 const MAX_NEAR_OAK = 1800;
+const MAX_NEAR_BIRCH = 500;
 const MAX_NEAR_BUSH = 2400;
-
-/**
- * Merges multiple BufferGeometries with baked per-part vertex RGB colors into ONE lean BufferGeometry
- * (so a 3-tier spruce + trunk renders in a single draw call!).
- */
-function mergeColoredGeos(parts: { geo: THREE.BufferGeometry; rgb: [number, number, number] }[]): THREE.BufferGeometry {
-  let totalVerts = 0;
-  const nonIndexed = parts.map(({ geo, rgb }) => {
-    const g = geo.index ? geo.toNonIndexed() : geo.clone();
-    totalVerts += g.attributes.position.count;
-    return { g, rgb };
-  });
-
-  const pos = new Float32Array(totalVerts * 3);
-  const norm = new Float32Array(totalVerts * 3);
-  const col = new Float32Array(totalVerts * 3);
-  let offset = 0;
-
-  const linCol = new THREE.Color();
-  for (const { g, rgb } of nonIndexed) {
-    linCol.setRGB(rgb[0], rgb[1], rgb[2], THREE.SRGBColorSpace);
-    const p = g.attributes.position;
-    if (!g.attributes.normal) g.computeVertexNormals();
-    const n = g.attributes.normal;
-    const count = p.count;
-    for (let i = 0; i < count; i++) {
-      const idx = (offset + i) * 3;
-      pos[idx] = p.getX(i);
-      pos[idx + 1] = p.getY(i);
-      pos[idx + 2] = p.getZ(i);
-      norm[idx] = n.getX(i);
-      norm[idx + 1] = n.getY(i);
-      norm[idx + 2] = n.getZ(i);
-      col[idx] = linCol.r;
-      col[idx + 1] = linCol.g;
-      col[idx + 2] = linCol.b;
-    }
-    offset += count;
-    g.dispose();
-  }
-
-  const out = new THREE.BufferGeometry();
-  out.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  out.setAttribute('normal', new THREE.BufferAttribute(norm, 3));
-  out.setAttribute('color', new THREE.BufferAttribute(col, 3));
-  out.computeBoundingSphere();
-  return out;
-}
-
-function buildSpruceGeometry(): THREE.BufferGeometry {
-  const trunk = new THREE.CylinderGeometry(0.18, 0.38, 3.6, 5);
-  trunk.translate(0, 1.8, 0);
-  const t1 = new THREE.ConeGeometry(2.65, 4.1, 6);
-  t1.translate(0, 4.3, 0);
-  const t2 = new THREE.ConeGeometry(2.05, 3.7, 6);
-  t2.translate(0, 6.7, 0);
-  const t3 = new THREE.ConeGeometry(1.32, 3.2, 6);
-  t3.translate(0, 8.9, 0);
-  return mergeColoredGeos([
-    { geo: trunk, rgb: [0.34, 0.22, 0.14] },
-    { geo: t1, rgb: [0.14, 0.34, 0.16] },
-    { geo: t2, rgb: [0.18, 0.42, 0.20] },
-    { geo: t3, rgb: [0.24, 0.50, 0.24] }
-  ]);
-}
-
-function buildPineGeometry(): THREE.BufferGeometry {
-  const trunk = new THREE.CylinderGeometry(0.16, 0.34, 6.2, 5);
-  trunk.translate(0, 3.1, 0);
-  const c1 = new THREE.DodecahedronGeometry(2.2, 0);
-  c1.scale(1.15, 0.72, 1.15);
-  c1.translate(0, 6.8, 0);
-  const c2 = new THREE.DodecahedronGeometry(1.7, 0);
-  c2.scale(1.1, 0.68, 1.1);
-  c2.translate(0.55, 8.3, 0.25);
-  return mergeColoredGeos([
-    { geo: trunk, rgb: [0.46, 0.28, 0.16] },
-    { geo: c1, rgb: [0.18, 0.38, 0.18] },
-    { geo: c2, rgb: [0.24, 0.46, 0.22] }
-  ]);
-}
-
-function buildOakGeometry(): THREE.BufferGeometry {
-  const trunk = new THREE.CylinderGeometry(0.24, 0.44, 3.8, 5);
-  trunk.translate(0, 1.9, 0);
-  const c1 = new THREE.DodecahedronGeometry(2.5, 0);
-  c1.scale(1.08, 0.9, 1.05);
-  c1.translate(0, 5.2, 0);
-  const c2 = new THREE.DodecahedronGeometry(1.85, 0);
-  c2.translate(1.25, 4.7, 0.55);
-  const c3 = new THREE.DodecahedronGeometry(1.75, 0);
-  c3.translate(-1.05, 5.8, -0.45);
-  return mergeColoredGeos([
-    { geo: trunk, rgb: [0.36, 0.25, 0.16] },
-    { geo: c1, rgb: [0.24, 0.48, 0.20] },
-    { geo: c2, rgb: [0.30, 0.54, 0.22] },
-    { geo: c3, rgb: [0.36, 0.60, 0.25] }
-  ]);
-}
-
-function buildBushGeometry(): THREE.BufferGeometry {
-  const m1 = new THREE.DodecahedronGeometry(1.05, 0);
-  m1.scale(1.18, 0.76, 1.12);
-  m1.translate(0, 0.62, 0);
-  const m2 = new THREE.DodecahedronGeometry(0.76, 0);
-  m2.scale(1.1, 0.72, 1.05);
-  m2.translate(0.68, 0.48, 0.25);
-  const m3 = new THREE.DodecahedronGeometry(0.68, 0);
-  m3.scale(1.05, 0.75, 1.1);
-  m3.translate(-0.56, 0.44, -0.28);
-  return mergeColoredGeos([
-    { geo: m1, rgb: [0.22, 0.46, 0.20] },
-    { geo: m2, rgb: [0.28, 0.54, 0.24] },
-    { geo: m3, rgb: [0.18, 0.40, 0.18] }
-  ]);
-}
 
 /**
  * Crossed-quad billboard geometry (two intersecting vertical quads at 90°) for crisp distant forests!
@@ -181,42 +74,82 @@ function buildCrossedCardGeometry(w: number, h: number): THREE.BufferGeometry {
 }
 
 function createTreeImpostorTexture(kind: 'conifer' | 'broadleaf'): THREE.CanvasTexture {
+  // Painted distant-tree card that matches the 3D tree kit: ragged drooping spruce tiers or a cloudy
+  // broadleaf crown, lit from the top-left with darker undersides.
+  const W = 128;
+  const H = 192;
   const canvas = document.createElement('canvas');
-  canvas.width = 128;
-  canvas.height = 192;
+  canvas.width = W;
+  canvas.height = H;
   const ctx = canvas.getContext('2d')!;
-  ctx.clearRect(0, 0, 128, 192);
+  ctx.clearRect(0, 0, W, H);
+  let seed = kind === 'conifer' ? 7 : 13;
+  const rnd = (): number => {
+    seed = (seed * 16807) % 2147483647;
+    return seed / 2147483647;
+  };
 
-  // Trunk
-  ctx.fillStyle = '#533722';
-  ctx.fillRect(58, 134, 12, 56);
+  ctx.fillStyle = '#4a3220';
+  ctx.fillRect(60, 120, 8, 72);
 
   if (kind === 'conifer') {
-    const tiers = [
-      { y: 148, w: 54, h: 60, col: '#224f27' },
-      { y: 108, w: 44, h: 56, col: '#2b6130' },
-      { y: 72, w: 32, h: 52, col: '#35743a' }
-    ];
-    for (const t of tiers) {
-      ctx.fillStyle = t.col;
+    const tiers = 8;
+    for (let i = 0; i < tiers; i++) {
+      const t = i / (tiers - 1);
+      const baseY = 176 - i * 19;
+      const halfW = 52 * Math.pow(1 - t, 0.85) + 7;
+      const h = 34 - t * 10;
+      const g = ctx.createLinearGradient(64 - halfW, baseY - h, 64 + halfW, baseY);
+      const l = 20 + t * 9;
+      g.addColorStop(0, `hsl(128, 38%, ${l + 6}%)`);
+      g.addColorStop(1, `hsl(132, 42%, ${l - 6}%)`);
+      ctx.fillStyle = g;
       ctx.beginPath();
-      ctx.moveTo(64, t.y - t.h);
-      ctx.lineTo(64 - t.w, t.y);
-      ctx.lineTo(64 + t.w, t.y);
+      ctx.moveTo(64, baseY - h);
+      const steps = 9;
+      for (let k = 0; k <= steps; k++) {
+        const u = k / steps;
+        const x = 64 - halfW + u * halfW * 2;
+        const sag = Math.sin(u * Math.PI) * -3 + 4 + rnd() * 5;
+        ctx.lineTo(x, baseY + sag);
+      }
       ctx.closePath();
       ctx.fill();
     }
+    ctx.fillStyle = 'hsl(126, 36%, 30%)';
+    ctx.beginPath();
+    ctx.moveTo(64, 14);
+    ctx.lineTo(58, 40);
+    ctx.lineTo(70, 40);
+    ctx.closePath();
+    ctx.fill();
   } else {
-    const blobs = [
-      { x: 64, y: 106, r: 44, col: '#366b2d' },
-      { x: 40, y: 92, r: 32, col: '#437d35' },
-      { x: 88, y: 96, r: 31, col: '#3d7432' },
-      { x: 64, y: 66, r: 34, col: '#508e3d' }
+    const blobs: [number, number, number][] = [
+      [64, 100, 40],
+      [36, 96, 28],
+      [92, 98, 28],
+      [50, 72, 30],
+      [80, 70, 29],
+      [64, 50, 26],
+      [44, 118, 22],
+      [86, 118, 22]
     ];
-    for (const b of blobs) {
-      ctx.fillStyle = b.col;
+    for (const [bx, by, br] of blobs) {
+      const g = ctx.createRadialGradient(bx - br * 0.35, by - br * 0.4, br * 0.1, bx, by, br);
+      g.addColorStop(0, 'hsl(96, 44%, 44%)');
+      g.addColorStop(0.65, 'hsl(104, 42%, 31%)');
+      g.addColorStop(1, 'hsl(110, 40%, 22%)');
+      ctx.fillStyle = g;
       ctx.beginPath();
-      ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
+      for (let k = 0; k <= 14; k++) {
+        const a = (k / 14) * Math.PI * 2;
+        const rr = br * (0.86 + rnd() * 0.2);
+        const x = bx + Math.cos(a) * rr;
+        const y = by + Math.sin(a) * rr;
+        if (k === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.closePath();
       ctx.fill();
     }
   }
@@ -241,6 +174,7 @@ export class BavarianCanopySystem {
   private spruceMesh!: THREE.InstancedMesh;
   private pineMesh!: THREE.InstancedMesh;
   private oakMesh!: THREE.InstancedMesh;
+  private birchMesh!: THREE.InstancedMesh;
   private bushMesh!: THREE.InstancedMesh;
   private impConiferMesh: THREE.InstancedMesh | null = null;
   private impOakMesh: THREE.InstancedMesh | null = null;
@@ -256,30 +190,18 @@ export class BavarianCanopySystem {
   private readonly bushTints = [0xd8ecd0, 0xeaf5d4, 0xf4dfb4, 0xcce2c4, 0xf2d2c8];
 
   constructor(private scene: THREE.Scene) {
-    this.coniferMat = new THREE.MeshStandardMaterial({
-      color: 0xffffff,
-      vertexColors: true,
-      roughness: 0.9,
-      metalness: 0.02
-    });
-    this.oakMat = new THREE.MeshStandardMaterial({
-      color: 0xffffff,
-      vertexColors: true,
-      roughness: 0.88,
-      metalness: 0.02
-    });
-    this.bushMat = new THREE.MeshStandardMaterial({
-      color: 0xffffff,
-      vertexColors: true,
-      roughness: 0.92
-    });
+    this.coniferMat = createFoliageMaterial({ roughness: 0.9, swayScale: 0.7, pivotY: 2.5 });
+    this.coniferMat.side = THREE.DoubleSide;
+    this.oakMat = createFoliageMaterial({ roughness: 0.84, swayScale: 1.0, pivotY: 3.0 });
+    this.bushMat = createFoliageMaterial({ roughness: 0.9, swayScale: 2.2, pivotY: 0.2 });
 
     this.spruceMesh = new THREE.InstancedMesh(buildSpruceGeometry(), this.coniferMat, MAX_NEAR_SPRUCE);
     this.pineMesh = new THREE.InstancedMesh(buildPineGeometry(), this.coniferMat, MAX_NEAR_PINE);
-    this.oakMesh = new THREE.InstancedMesh(buildOakGeometry(), this.oakMat, MAX_NEAR_OAK);
+    this.oakMesh = new THREE.InstancedMesh(buildBroadleafGeometry(), this.oakMat, MAX_NEAR_OAK);
+    this.birchMesh = new THREE.InstancedMesh(buildBirchGeometry(), this.oakMat, MAX_NEAR_BIRCH);
     this.bushMesh = new THREE.InstancedMesh(buildBushGeometry(), this.bushMat, MAX_NEAR_BUSH);
 
-    for (const m of [this.spruceMesh, this.pineMesh, this.oakMesh, this.bushMesh]) {
+    for (const m of [this.spruceMesh, this.pineMesh, this.oakMesh, this.birchMesh, this.bushMesh]) {
       m.count = 0;
       m.frustumCulled = false;
       m.receiveShadow = true;
@@ -413,6 +335,7 @@ export class BavarianCanopySystem {
     let nSpruce = 0;
     let nPine = 0;
     let nOak = 0;
+    let nBirch = 0;
     let nBush = 0;
 
     // 1. Populate nearby high-detail 3D trees & leafy bushes from spatial chunks
@@ -439,6 +362,12 @@ export class BavarianCanopySystem {
               this.color.setHex(this.spruceTints[it.tintIdx]);
               this.pineMesh.setColorAt(nPine, this.color);
               nPine++;
+            } else if (it.t === 2 && it.tintIdx === 3 && (Math.floor(it.x * 7 + it.z * 3) & 1) === 0 && nBirch < MAX_NEAR_BIRCH) {
+              // ~1 in 10 broadleafs is a silver birch for woodland-edge variety
+              this.birchMesh.setMatrixAt(nBirch, this.dummy.matrix);
+              this.color.setHex(this.oakTints[(it.tintIdx + 1) % 5]);
+              this.birchMesh.setColorAt(nBirch, this.color);
+              nBirch++;
             } else if (it.t === 2 && nOak < MAX_NEAR_OAK) {
               this.oakMesh.setMatrixAt(nOak, this.dummy.matrix);
               this.color.setHex(this.oakTints[it.tintIdx]);
@@ -469,14 +398,17 @@ export class BavarianCanopySystem {
     this.spruceMesh.count = nSpruce;
     this.pineMesh.count = nPine;
     this.oakMesh.count = nOak;
+    this.birchMesh.count = nBirch;
     this.bushMesh.count = nBush;
     this.spruceMesh.instanceMatrix.needsUpdate = true;
     this.pineMesh.instanceMatrix.needsUpdate = true;
     this.oakMesh.instanceMatrix.needsUpdate = true;
+    this.birchMesh.instanceMatrix.needsUpdate = true;
     this.bushMesh.instanceMatrix.needsUpdate = true;
     if (this.spruceMesh.instanceColor) this.spruceMesh.instanceColor.needsUpdate = true;
     if (this.pineMesh.instanceColor) this.pineMesh.instanceColor.needsUpdate = true;
     if (this.oakMesh.instanceColor) this.oakMesh.instanceColor.needsUpdate = true;
+    if (this.birchMesh.instanceColor) this.birchMesh.instanceColor.needsUpdate = true;
     if (this.bushMesh.instanceColor) this.bushMesh.instanceColor.needsUpdate = true;
 
     // 2. Populate distant crossed-billboard impostors for every tree beyond 265m (solid horizon woodlands!)

@@ -151,6 +151,8 @@ export class FarmAudio {
   }
 
   public init(): void {
+    // `?mute` in the URL (used by automated test tabs) keeps the whole audio engine off.
+    if (new URLSearchParams(window.location.search).has('mute')) return;
     if (this.started) {
       if (this.ctx && this.ctx.state === 'suspended') {
         void this.ctx.resume();

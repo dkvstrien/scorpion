@@ -1,5 +1,6 @@
 import './style.css';
 import * as THREE from 'three';
+import { updateFoliageWind } from './treeKit';
 import * as CANNON from 'cannon-es';
 import { FarmAudio } from './audio';
 import { ParticleSystem } from './particles';
@@ -23,6 +24,7 @@ import { TireTrackSystem } from './tracks';
 import { MiniMapMarker, MuensingMiniMap } from './minimap';
 import { createSkyEnvTexture } from './textures';
 import {
+  getTerrainHeight,
   DAIRY_BARN_CENTER,
   DAIRY_BARN_Y,
   FARM_CENTER,
@@ -197,6 +199,7 @@ class ScorpionGame {
   private particles: ParticleSystem;
   private tracks: TireTrackSystem;
   private farm: FarmEnvironment;
+  private debugCam: number[] | null = null;
   private realWorld: RealMuensingWorld;
   private vehicles: ExplorerVehicleManager;
   private destruction: DestructionManager;
@@ -2781,6 +2784,10 @@ class ScorpionGame {
       return;
     }
     this.elapsed += dt;
+    {
+      const wxPreset = this.weather ? this.weather.getAtmosphere().preset : 'summer';
+      updateFoliageWind(this.elapsed, wxPreset === 'rain' ? 2.2 : wxPreset === 'winter' ? 1.3 : wxPreset === 'autumn' ? 1.5 : 1.0);
+    }
 
     const input = this.readInput();
     this.latestInput = input;
@@ -2908,6 +2915,11 @@ class ScorpionGame {
     }
 
     this.updateCamera(dt);
+    if (this.debugCam) {
+      // Harness-only fixed camera for screenshots of scenery (set via __scorpionHarness.freeCam)
+      this.camera.position.set(this.debugCam[0], this.debugCam[1], this.debugCam[2]);
+      this.camera.lookAt(this.debugCam[3], this.debugCam[4], this.debugCam[5]);
+    }
     this.renderer.render(this.scene, this.camera);
   };
 
@@ -2988,6 +3000,10 @@ class ScorpionGame {
         }
         this.snapCameraToTractor();
       },
+      freeCam: (pos: [number, number, number] | null, target?: [number, number, number]) => {
+        this.debugCam = pos && target ? [pos[0], pos[1], pos[2], target[0], target[1], target[2]] : null;
+      },
+      groundY: (x: number, z: number) => getTerrainHeight(x, z),
       setCameraOrbit: (yawOff: number, pitch: number, dist: number) => {
         this.camYawOffset = yawOff;
         this.camPitch = pitch;

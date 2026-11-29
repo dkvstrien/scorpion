@@ -10,6 +10,7 @@ import {
   WATER_LEVEL
 } from './terrain';
 import { createBarnWoodTexture, createDeutschePostTexture, createHayTexture } from './textures';
+import { buildBirchGeometry, buildBroadleafGeometry, buildBushGeometry, buildSpruceGeometry, createFoliageMaterial } from './treeKit';
 
 function makeMergedGeometry(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
   const nonIndexed = parts.map((p) => (p.index ? p.toNonIndexed() : p));
@@ -1313,18 +1314,22 @@ export function buildBavarianWorldDetails(scene: THREE.Scene): void {
     }
   }
   if (hedgeLobes.length > 0) {
-    const hGeo = new THREE.DodecahedronGeometry(1.05, 1);
-    const hMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.91 });
+    // Hedge lobes use the shared clumpy shrub geometry (base at y=0, ~1.6 m tall, ~3 m wide at scale 1)
+    const hGeo = buildBushGeometry();
+    const hMat = createFoliageMaterial({ roughness: 0.9, swayScale: 1.6, pivotY: 0.2 });
     const hInst = new THREE.InstancedMesh(hGeo, hMat, hedgeLobes.length);
     hInst.castShadow = true;
+    hInst.receiveShadow = true;
+    const ref = new THREE.Color().setRGB(0.24, 0.46, 0.2, THREE.SRGBColorSpace);
     hedgeLobes.forEach((h, idx) => {
       const gy = getTerrainHeight(h.x, h.z);
-      dummy.position.set(h.x, gy + h.sy * 0.54, h.z);
-      dummy.rotation.set(((idx % 3) - 1) * 0.12, idx * 1.47, ((idx % 5) - 2) * 0.08);
-      dummy.scale.set(h.sx, h.sy, h.sz);
+      dummy.position.set(h.x, gy - 0.12, h.z);
+      dummy.rotation.set(((idx % 3) - 1) * 0.06, idx * 1.47, ((idx % 5) - 2) * 0.04);
+      dummy.scale.set(h.sx * 0.72, h.sy * 1.15, h.sz * 0.72);
       dummy.updateMatrix();
       hInst.setMatrixAt(idx, dummy.matrix);
       col.setHex(h.hex);
+      col.setRGB(Math.min(1.5, col.r / ref.r), Math.min(1.5, col.g / ref.g), Math.min(1.5, col.b / ref.b));
       hInst.setColorAt(idx, col);
     });
     hInst.instanceMatrix.needsUpdate = true;
@@ -1332,107 +1337,40 @@ export function buildBavarianWorldDetails(scene: THREE.Scene): void {
     scene.add(hInst);
   }
 
-  // Render all batched Hedgerow & Trackside Trees (multi-lobe broadleaf oaks/birches + 3-tier alpine spruces)
-  const deciduousTrees = fieldTreeSpots.filter((t) => !t.isSpruce);
-  const spruceTrees = fieldTreeSpots.filter((t) => t.isSpruce);
-  if (deciduousTrees.length > 0) {
-    const dTrunkGeo = new THREE.CylinderGeometry(0.18, 0.32, 3.6, 6);
-    const dTrunkMat = new THREE.MeshStandardMaterial({ color: 0x523922, roughness: 0.94 });
-    const dMainGeo = new THREE.DodecahedronGeometry(2.15, 1);
-    const dSideGeo = new THREE.DodecahedronGeometry(1.55, 1);
-    const dTopGeo = new THREE.DodecahedronGeometry(1.45, 1);
-    const dCrownMat = new THREE.MeshStandardMaterial({ roughness: 0.88 });
-    const dTrunks = new THREE.InstancedMesh(dTrunkGeo, dTrunkMat, deciduousTrees.length);
-    const dMain = new THREE.InstancedMesh(dMainGeo, dCrownMat, deciduousTrees.length);
-    const dSide = new THREE.InstancedMesh(dSideGeo, dCrownMat, deciduousTrees.length);
-    const dTop = new THREE.InstancedMesh(dTopGeo, dCrownMat, deciduousTrees.length);
-    dTrunks.castShadow = true;
-    dMain.castShadow = true;
-    deciduousTrees.forEach((tr, idx) => {
-      const gy = getTerrainHeight(tr.x, tr.z);
-      const sc = tr.sc;
-      const ang = idx * 2.15;
-      dummy.position.set(tr.x, gy + 1.65 * sc, tr.z);
-      dummy.rotation.set(((idx % 3) - 1) * 0.05, ang, ((idx % 5) - 2) * 0.03);
-      dummy.scale.set(sc, sc, sc);
-      dummy.updateMatrix();
-      dTrunks.setMatrixAt(idx, dummy.matrix);
-
-      dummy.position.set(tr.x + Math.cos(ang) * 0.45 * sc, gy + 4.1 * sc, tr.z + Math.sin(ang) * 0.45 * sc);
-      dummy.rotation.set(0.08, ang, -0.06);
-      dummy.scale.set(sc * 1.18, sc * 0.92, sc * 1.12);
-      dummy.updateMatrix();
-      dMain.setMatrixAt(idx, dummy.matrix);
-      col.setHex(idx % 3 === 0 ? 0x3b6a28 : idx % 3 === 1 ? 0x48782f : 0x356124);
-      dMain.setColorAt(idx, col);
-
-      dummy.position.set(tr.x - Math.cos(ang + 0.6) * 1.15 * sc, gy + 3.85 * sc, tr.z - Math.sin(ang + 0.6) * 1.15 * sc);
-      dummy.rotation.set(-0.06, ang + 1.5, 0.1);
-      dummy.scale.set(sc * 1.08, sc * 0.85, sc * 1.05);
-      dummy.updateMatrix();
-      dSide.setMatrixAt(idx, dummy.matrix);
-      col.setHex(idx % 3 === 0 ? 0x4e7f33 : idx % 3 === 1 ? 0x5c8c39 : 0x44732d);
-      dSide.setColorAt(idx, col);
-
-      dummy.position.set(tr.x + Math.cos(ang + 1.9) * 0.5 * sc, gy + 5.15 * sc, tr.z + Math.sin(ang + 1.9) * 0.5 * sc);
-      dummy.rotation.set(0.04, ang + 2.4, -0.04);
-      dummy.scale.set(sc * 1.0, sc * 0.84, sc * 0.96);
-      dummy.updateMatrix();
-      dTop.setMatrixAt(idx, dummy.matrix);
-      col.setHex(idx % 3 === 0 ? 0x61923d : idx % 3 === 1 ? 0x6e9f43 : 0x568637);
-      dTop.setColorAt(idx, col);
-    });
-    dTrunks.instanceMatrix.needsUpdate = true;
-    dMain.instanceMatrix.needsUpdate = true;
-    dSide.instanceMatrix.needsUpdate = true;
-    dTop.instanceMatrix.needsUpdate = true;
-    if (dMain.instanceColor) dMain.instanceColor.needsUpdate = true;
-    if (dSide.instanceColor) dSide.instanceColor.needsUpdate = true;
-    if (dTop.instanceColor) dTop.instanceColor.needsUpdate = true;
-    scene.add(dTrunks, dMain, dSide, dTop);
-  }
-  if (spruceTrees.length > 0) {
-    const sTrunkGeo = new THREE.CylinderGeometry(0.16, 0.28, 2.6, 6);
-    const sTrunkMat = new THREE.MeshStandardMaterial({ color: 0x4c331e, roughness: 0.94 });
-    const sTier1Geo = new THREE.ConeGeometry(2.35, 3.4, 7);
-    const sTier2Geo = new THREE.ConeGeometry(1.78, 3.0, 7);
-    const sTier3Geo = new THREE.ConeGeometry(1.15, 2.4, 7);
-    const sMat1 = new THREE.MeshStandardMaterial({ color: 0x264c22, roughness: 0.9 });
-    const sMat2 = new THREE.MeshStandardMaterial({ color: 0x2f5c29, roughness: 0.88 });
-    const sMat3 = new THREE.MeshStandardMaterial({ color: 0x3b6c30, roughness: 0.87 });
-    const sTrunks = new THREE.InstancedMesh(sTrunkGeo, sTrunkMat, spruceTrees.length);
-    const sT1 = new THREE.InstancedMesh(sTier1Geo, sMat1, spruceTrees.length);
-    const sT2 = new THREE.InstancedMesh(sTier2Geo, sMat2, spruceTrees.length);
-    const sT3 = new THREE.InstancedMesh(sTier3Geo, sMat3, spruceTrees.length);
-    sTrunks.castShadow = true;
-    sT1.castShadow = true;
-    spruceTrees.forEach((tr, idx) => {
-      const gy = getTerrainHeight(tr.x, tr.z);
-      const sc = tr.sc;
-      const rot = idx * 1.1;
-      dummy.rotation.set(0, rot, 0);
-      dummy.scale.set(sc, sc, sc);
-      dummy.position.set(tr.x, gy + 1.2 * sc, tr.z);
-      dummy.updateMatrix();
-      sTrunks.setMatrixAt(idx, dummy.matrix);
-
-      dummy.position.set(tr.x, gy + 3.4 * sc, tr.z);
-      dummy.updateMatrix();
-      sT1.setMatrixAt(idx, dummy.matrix);
-
-      dummy.position.set(tr.x, gy + 5.3 * sc, tr.z);
-      dummy.updateMatrix();
-      sT2.setMatrixAt(idx, dummy.matrix);
-
-      dummy.position.set(tr.x, gy + 7.0 * sc, tr.z);
-      dummy.updateMatrix();
-      sT3.setMatrixAt(idx, dummy.matrix);
-    });
-    sTrunks.instanceMatrix.needsUpdate = true;
-    sT1.instanceMatrix.needsUpdate = true;
-    sT2.instanceMatrix.needsUpdate = true;
-    sT3.instanceMatrix.needsUpdate = true;
-    scene.add(sTrunks, sT1, sT2, sT3);
+  // Render all batched Hedgerow & Trackside Trees with the shared stylised tree kit
+  // (broadleaf oaks/maples, silver birches and alpine spruces, all swaying in the shared wind)
+  {
+    const decid = fieldTreeSpots.filter((t) => !t.isSpruce);
+    const spruces = fieldTreeSpots.filter((t) => t.isSpruce);
+    const birches = decid.filter((_, i) => i % 4 === 1);
+    const oaks = decid.filter((_, i) => i % 4 !== 1);
+    const leafMat = createFoliageMaterial({ roughness: 0.84, swayScale: 1.0, pivotY: 3.0 });
+    const conMat = createFoliageMaterial({ roughness: 0.9, swayScale: 0.7, pivotY: 2.5 });
+    conMat.side = THREE.DoubleSide;
+    const tints = [0xffffff, 0xeef6e4, 0xf6f2d8, 0xdfeedd, 0xe8f2cf];
+    const place = (list: typeof fieldTreeSpots, geo: THREE.BufferGeometry, mat: THREE.Material, sMul: number): void => {
+      if (list.length === 0) return;
+      const inst = new THREE.InstancedMesh(geo, mat, list.length);
+      inst.castShadow = true;
+      inst.receiveShadow = true;
+      list.forEach((tr, idx) => {
+        const gy = getTerrainHeight(tr.x, tr.z);
+        const sc = tr.sc * sMul;
+        dummy.position.set(tr.x, gy - 0.15, tr.z);
+        dummy.rotation.set(((idx % 3) - 1) * 0.03, idx * 2.15, ((idx % 5) - 2) * 0.02);
+        dummy.scale.set(sc * (0.92 + (idx % 4) * 0.05), sc, sc * (0.92 + ((idx + 2) % 4) * 0.05));
+        dummy.updateMatrix();
+        inst.setMatrixAt(idx, dummy.matrix);
+        col.setHex(tints[idx % tints.length]);
+        inst.setColorAt(idx, col);
+      });
+      inst.instanceMatrix.needsUpdate = true;
+      if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
+      scene.add(inst);
+    };
+    place(oaks, buildBroadleafGeometry(), leafMat, 0.85);
+    place(birches, buildBirchGeometry(), leafMat, 0.9);
+    place(spruces, buildSpruceGeometry(), conMat, 0.8);
   }
 
   // === 10. BAVARIAN HAY HUTS (HEUSTADL), CATTLE FEEDING RACKS & GRAZING FLECKVIEH COWS ===

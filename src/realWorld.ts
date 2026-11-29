@@ -10,6 +10,7 @@ import {
   WATER_LEVEL
 } from './terrain';
 import { WeipertshausenDairyBarn } from './dairyBarn';
+import { buildBirchGeometry, buildBroadleafGeometry, buildPineGeometry, buildSpruceGeometry, createFoliageMaterial } from './treeKit';
 import { BavarianCanopySystem } from './foliage';
 import { VillageGardensAndLife } from './villageLife';
 import { BavarianWildlife } from './wildlife';
@@ -2846,119 +2847,38 @@ export class RealMuensingWorld {
       else spruces.push({ x: tx, z: tz, s });
     }
 
+    // Forest & meadow-grove trees from the shared stylised tree kit (one draw call per species, wind sway)
     const dummy = new THREE.Object3D();
     const col = new THREE.Color();
-    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x543822, roughness: 0.95 });
-
-    // Instanced 3-Tiered Alpine Spruces with rich vertical needle color depth (deep shaded base -> bright alpine tip!)
-    if (spruces.length > 0) {
-      const sTrunk = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.22, 0.42, 3.8, 6), trunkMat, spruces.length);
-      const boughMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.92 });
-      const tier1 = new THREE.InstancedMesh(new THREE.ConeGeometry(2.75, 4.1, 7), boughMat, spruces.length);
-      const tier2 = new THREE.InstancedMesh(new THREE.ConeGeometry(2.12, 3.8, 7), boughMat, spruces.length);
-      const tier3 = new THREE.InstancedMesh(new THREE.ConeGeometry(1.42, 3.4, 7), boughMat, spruces.length);
-      tier1.castShadow = true;
-      tier2.castShadow = true;
-
-      spruces.forEach((t, idx) => {
+    const tints = [0xffffff, 0xe6f0de, 0xf4f0d6, 0xd9e9d6, 0xecf4d2];
+    const conMat = createFoliageMaterial({ roughness: 0.9, swayScale: 0.7, pivotY: 2.5 });
+    conMat.side = THREE.DoubleSide;
+    const leafMat = createFoliageMaterial({ roughness: 0.84, swayScale: 1.0, pivotY: 3.0 });
+    const plant = (list: { x: number; z: number; s: number }[], geo: THREE.BufferGeometry, mat: THREE.Material, sMul: number): void => {
+      if (list.length === 0) return;
+      const inst = new THREE.InstancedMesh(geo, mat, list.length);
+      inst.castShadow = true;
+      inst.receiveShadow = true;
+      list.forEach((t, idx) => {
         const gy = getTerrainHeight(t.x, t.z);
-        dummy.rotation.set(0, idx * 1.3, 0);
-        dummy.scale.setScalar(t.s);
-
-        dummy.position.set(t.x, gy + 1.6 * t.s, t.z);
+        const sc = t.s * sMul;
+        dummy.position.set(t.x, gy - 0.15, t.z);
+        dummy.rotation.set(((idx % 3) - 1) * 0.025, idx * 2.1, ((idx % 5) - 2) * 0.015);
+        dummy.scale.set(sc * (0.92 + (idx % 4) * 0.05), sc * (0.94 + (idx % 3) * 0.05), sc * (0.92 + ((idx + 1) % 4) * 0.05));
         dummy.updateMatrix();
-        sTrunk.setMatrixAt(idx, dummy.matrix);
-
-        dummy.position.set(t.x, gy + 4.0 * t.s, t.z);
-        dummy.updateMatrix();
-        tier1.setMatrixAt(idx, dummy.matrix);
-
-        dummy.rotation.set(0, idx * 1.3 + 0.45, 0);
-        dummy.position.set(t.x, gy + 6.4 * t.s, t.z);
-        dummy.updateMatrix();
-        tier2.setMatrixAt(idx, dummy.matrix);
-
-        dummy.rotation.set(0, idx * 1.3 + 0.9, 0);
-        dummy.position.set(t.x, gy + 8.6 * t.s, t.z);
-        dummy.updateMatrix();
-        tier3.setMatrixAt(idx, dummy.matrix);
-
-        col.setHex(idx % 3 === 0 ? 0x1e3f1e : idx % 3 === 1 ? 0x254b23 : 0x2c5628);
-        tier1.setColorAt(idx, col);
-        col.setHex(idx % 3 === 0 ? 0x285225 : idx % 3 === 1 ? 0x31602c : 0x396b32);
-        tier2.setColorAt(idx, col);
-        col.setHex(idx % 3 === 0 ? 0x356830 : idx % 3 === 1 ? 0x3f7537 : 0x49813d);
-        tier3.setColorAt(idx, col);
+        inst.setMatrixAt(idx, dummy.matrix);
+        col.setHex(tints[idx % tints.length]);
+        inst.setColorAt(idx, col);
       });
-
-      sTrunk.instanceMatrix.needsUpdate = true;
-      tier1.instanceMatrix.needsUpdate = true;
-      tier2.instanceMatrix.needsUpdate = true;
-      tier3.instanceMatrix.needsUpdate = true;
-      if (tier1.instanceColor) tier1.instanceColor.needsUpdate = true;
-      if (tier2.instanceColor) tier2.instanceColor.needsUpdate = true;
-      if (tier3.instanceColor) tier3.instanceColor.needsUpdate = true;
-      scene.add(sTrunk, tier1, tier2, tier3);
-    }
-
-    // Instanced Broadleaf Bavarian Oaks, Lindens & Chestnuts (tapered trunk + 3-lobe shaded organic crowns!)
-    if (oaks.length > 0) {
-      const oTrunk = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.28, 0.5, 4.0, 6), trunkMat, oaks.length);
-      const leafMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.88 });
-      const canopyMain = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(2.55, 1), leafMat, oaks.length);
-      const canopySide = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(1.95, 1), leafMat, oaks.length);
-      const canopyTop = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(1.75, 1), leafMat, oaks.length);
-      canopyMain.castShadow = true;
-      canopySide.castShadow = true;
-
-      oaks.forEach((t, idx) => {
-        const gy = getTerrainHeight(t.x, t.z);
-        const ang = idx * 1.75;
-        dummy.rotation.set(((idx % 3) - 1) * 0.04, idx * 2.1, 0);
-        dummy.scale.setScalar(t.s);
-
-        dummy.position.set(t.x, gy + 1.85 * t.s, t.z);
-        dummy.updateMatrix();
-        oTrunk.setMatrixAt(idx, dummy.matrix);
-
-        // Shaded lower-main broadleaf lobe
-        dummy.position.set(t.x + Math.cos(ang) * 0.45 * t.s, gy + 4.75 * t.s, t.z + Math.sin(ang) * 0.45 * t.s);
-        dummy.rotation.set(0.08, ang, 0.06);
-        dummy.scale.set(t.s * 1.18, t.s * 0.86, t.s * 1.1);
-        dummy.updateMatrix();
-        canopyMain.setMatrixAt(idx, dummy.matrix);
-
-        // Asymmetric branching side lobe
-        dummy.position.set(t.x - Math.cos(ang + 0.4) * 1.55 * t.s, gy + 4.35 * t.s, t.z - Math.sin(ang + 0.4) * 1.55 * t.s);
-        dummy.rotation.set(-0.1, ang + 1.3, 0.12);
-        dummy.scale.set(t.s * 1.12, t.s * 0.84, t.s * 1.05);
-        dummy.updateMatrix();
-        canopySide.setMatrixAt(idx, dummy.matrix);
-
-        // Sunlit upper crown crest lobe
-        dummy.position.set(t.x + Math.cos(ang + 1.9) * 0.72 * t.s, gy + 6.05 * t.s, t.z + Math.sin(ang + 1.9) * 0.72 * t.s);
-        dummy.rotation.set(0.05, ang + 2.4, -0.08);
-        dummy.scale.set(t.s * 1.08, t.s * 0.82, t.s * 1.04);
-        dummy.updateMatrix();
-        canopyTop.setMatrixAt(idx, dummy.matrix);
-
-        col.setHex(idx % 4 === 0 ? 0x3b6629 : idx % 4 === 1 ? 0x45742f : idx % 4 === 2 ? 0x345c26 : 0x4d7b33);
-        canopyMain.setColorAt(idx, col);
-        col.setHex(idx % 4 === 0 ? 0x4b7b33 : idx % 4 === 1 ? 0x588a38 : idx % 4 === 2 ? 0x41702e : 0x62903c);
-        canopySide.setColorAt(idx, col);
-        col.setHex(idx % 4 === 0 ? 0x60923d : idx % 4 === 1 ? 0x6ea043 : idx % 4 === 2 ? 0x548537 : 0x79a646);
-        canopyTop.setColorAt(idx, col);
-      });
-
-      oTrunk.instanceMatrix.needsUpdate = true;
-      canopyMain.instanceMatrix.needsUpdate = true;
-      canopySide.instanceMatrix.needsUpdate = true;
-      canopyTop.instanceMatrix.needsUpdate = true;
-      if (canopyMain.instanceColor) canopyMain.instanceColor.needsUpdate = true;
-      if (canopySide.instanceColor) canopySide.instanceColor.needsUpdate = true;
-      if (canopyTop.instanceColor) canopyTop.instanceColor.needsUpdate = true;
-      scene.add(oTrunk, canopyMain, canopySide, canopyTop);
-    }
+      inst.instanceMatrix.needsUpdate = true;
+      if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
+      scene.add(inst);
+    };
+    const pines = spruces.filter((_, i) => i % 6 === 5);
+    plant(spruces.filter((_, i) => i % 6 !== 5), buildSpruceGeometry(), conMat, 0.95);
+    plant(pines, buildPineGeometry(), conMat, 0.95);
+    plant(oaks.filter((_, i) => i % 5 !== 2), buildBroadleafGeometry(), leafMat, 0.9);
+    plant(oaks.filter((_, i) => i % 5 === 2), buildBirchGeometry(), leafMat, 0.95);
   }
 
   private addDynamicProp(
