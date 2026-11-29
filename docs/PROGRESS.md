@@ -679,3 +679,31 @@ Scorecard scale: 0–3 per area (`Perf` / `First5m` / `Recog` / `Density` / `Loo
 - Screenshots inspected:
   - `.scratch/loop/27/01_jobs_daily_orders.png`: expanded Jobs drawer showing clean Village Daily Orders for Ried Co-op and EDEKA Market with zero truncation.
   - `.scratch/loop/27/02_workshop_goals_ledger.png`: Workshop modal cleanly fitting all 5 attachments, 4 upgrades, all 5 Career Goals, and the Earnings History ledger inside `1280×720`.
+
+---
+
+## Iterations 28–34 (not logged at the time)
+
+Commits `999edf6` (Iter 28) through `addff09` (Iter 34, 29 Nov 2026) added traffic and ferry, weather and seasons, wildlife, vignettes, the
+Weipertshausen dairy barn, discoveries and postcard mode without PROGRESS entries or scorecards. See `git log` for
+details.
+
+## Iterations 35–42 — Polish pass: nature, lake, boat, fences, grass, cars, horses, barn sync (2026-11-29, Quill)
+
+Dan's direction: make the world feel full and detailed (nature, water, boat, fences, textures, plants, trees,
+characters, Easter eggs), commit in small steps so we can roll back, and later grow the map to the whole lake.
+
+| Iter | Commit | What changed |
+|---|---|---|
+| 35 | `71461e8` | Shared stylised tree kit (`src/treeKit.ts`): drooping 8-tier spruces, cloudy broadleafs, birches, pines, shrubs with soft crown shading and a shared wind sway; used by the canopy system, forest groves, hedgerow trees and hedges; painted impostors to match. `?mute` keeps audio fully off. |
+| 36 | `507e3d9` | Shader lake (`src/water.ts`): waves, sky reflection, sun glitter, foam on the true waterline; hazy far western shore with four villages; Alps and far shore see softer fog. |
+| 37 | `add27ad` | Mahogany electric launch (`src/boatModel.ts`): lofted hull, planked deck, leather cockpits, windscreen, wheel, driver, nav lights, fluttering Bavarian flag; foam wake. (Private motorboats on Starnberger See must be electric.) |
+| 38 | `350529b` | Terrain-following fences (`src/fences.ts`) in four styles: two-rail, electric tape, alpine diagonal Schrägzaun, garden pickets. Replaces 13.5 m rigid rails with one post that floated on slopes. |
+| 39 | `9b76cdf` | Meadow grass and wildflower drifts (`src/grass.ts`) around the player, only on green meadow (never roads, yards, courtyards, buildings, water), coloured from the ground. |
+| 40 | `9f979b3` | Car kit (`src/carModels.ts`): hatch, estate, SUV, city car, camper, pickup, roadster and the 974 regional bus; drivers behind tinted glass; TÖL/WOR/STA plates. Traffic 10 → 22 vehicles. |
+| 41 | `f6f2c2f` | Haflinger paddock (`src/horses.ts`) near the home farm: five horses incl. a foal that graze, wander and trot away from machines; fence, gate, shelter, trough, bale. |
+| 42 | `858ef1c` | Dairy barn synced with the Blender walkthrough model: SW timber hay bay with sliding door, SE white milk/office block with real doors, 8 calf hutches. |
+
+Screenshots: `.scratch/quill/` (git-ignored). Measured in the app's browser pane at 1280×720: about 2.6 M triangles
+and 1,700 draw calls at the open-country viewpoint; frame rates in the pane swing between 17 and 44 fps, so they
+need re-measuring in Chrome before calling performance done. Draw calls are the main thing to cut next.
