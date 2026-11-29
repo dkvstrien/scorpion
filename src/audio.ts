@@ -741,6 +741,27 @@ export class FarmAudio {
     }
   }
 
+  public playBikeBell(): void {
+    if (!this.ctx || !this.master || !this.enabled) return;
+    const t = this.ctx.currentTime;
+    for (const [offset, freq] of [
+      [0, 1760],
+      [0.09, 2093]
+    ]) {
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, t + offset);
+      g.gain.setValueAtTime(0.001, t + offset);
+      g.gain.linearRampToValueAtTime(0.18, t + offset + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.001, t + offset + 0.35);
+      osc.connect(g);
+      g.connect(this.master);
+      osc.start(t + offset);
+      osc.stop(t + offset + 0.38);
+    }
+  }
+
   public playGrab(grabbing = true): void {
     if (!this.ctx || !this.master || !this.enabled) return;
     const rate = grabbing ? 1.0 + Math.random() * 0.08 : 0.78 + Math.random() * 0.06;

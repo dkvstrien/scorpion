@@ -354,7 +354,7 @@ export class DestructionManager {
     const gateSpots: [number, number, number][] = [
       [FARM_YARD_CENTER.x - 32, FARM_YARD_CENTER.z + 8, Math.PI / 2],
       [REAL_SPOTS.ried.x + 28, REAL_SPOTS.ried.z + 12, 0.3],
-      [476, -1185, 0.1]
+      [484, -1178, 0.1]
     ];
     for (const [x, z, rot] of gateSpots) {
       this.addBreakable(
@@ -399,8 +399,8 @@ export class DestructionManager {
     }
 
     const woodSpots: [number, number, number][] = [
-      [FARM_YARD_CENTER.x - 30, FARM_YARD_CENTER.z - 12, 0.2],
-      [1318, 996, -0.3],
+      [FARM_YARD_CENTER.x - 30, FARM_YARD_CENTER.z - 19, 0.2],
+      [1318, 1003, -0.3],
       [-946, 755, 1.1]
     ];
     for (const [x, z, rot] of woodSpots) {
@@ -425,7 +425,7 @@ export class DestructionManager {
     const wallSpots: [number, number, number][] = [
       [1378, 1020, 0.18],
       [-958, 725, Math.PI / 2],
-      [480, -1212, 0.2]
+      [485, -1212, 0.2]
     ];
     for (const [x, z, rot] of wallSpots) {
       this.addBreakable(
@@ -472,7 +472,7 @@ export class DestructionManager {
       [472, 954, -0.8],
       [1395, 1018, 0.4],
       [-972, 742, Math.PI / 2],
-      [502, -1180, 0.15]
+      [492.5, -1177.0, 0.15]
     ];
     for (const [x, z, rot] of signSpots) {
       this.addBreakable(

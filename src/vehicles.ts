@@ -1,0 +1,1019 @@
+import * as THREE from 'three';
+import {
+  DAIRY_BARN_CENTER,
+  getDrivableGroundY,
+  getShorelineX,
+  getTerrainHeight,
+  SEBALD_PIER,
+  WATER_LEVEL,
+  WORLD_MAX_X,
+  WORLD_MAX_Z,
+  WORLD_MIN_X,
+  WORLD_MIN_Z
+} from './terrain';
+
+export type VehicleMode = 'scorpion' | 'unimog' | 'bike' | 'foot' | 'boat';
+
+export interface ExplorerInput {
+  throttle: number; // -1..1
+  steer: number;    // -1..1 (positive = left, negative = right, matching Scorpion!)
+  boost: boolean;   // Shift
+  jump: boolean;    // Space
+}
+
+export interface VehicleTelemetry {
+  mode: VehicleMode;
+  pos: THREE.Vector3;
+  heading: number;
+  speedMs: number;
+  eyePos: THREE.Vector3;
+  camDist: number;
+  camHeight: number;
+  camPitchDefault: number;
+  label: string;
+}
+
+interface ObstacleObb {
+  x: number;
+  z: number;
+  hw: number;
+  hd: number;
+  cos: number;
+  sin: number;
+  boundR: number;
+}
+
+/**
+ * Multi-Vehicle & Exploration Suite for OpenWorld Scorpion Simulator:
+ * - Unimog 406 (82 km/h fast Bavarian 4x4 farm truck for rapid valley exploration!)
+ * - Touring Bicycle (32 km/h nimble leaning alpine bike with basket & animated rider!)
+ * - On-Foot Explorer (walk/sprint/jump to stroll inside barns, piers & village gardens!)
+ * - Starnberger See Wooden Motorboat (46 km/h varnished lakeside runabout with animated wake!)
+ */
+export class ExplorerVehicleManager {
+  public mode: VehicleMode = 'scorpion';
+
+  // Active explorer state (for non-scorpion modes)
+  public readonly unimogGroup = new THREE.Group();
+  public readonly bikeGroup = new THREE.Group();
+  public readonly footGroup = new THREE.Group();
+  public readonly boatGroup = new THREE.Group();
+
+  private unimogPos = new THREE.Vector3(-296, 50, 916);
+  private unimogHeading = -Math.PI / 2;
+  private unimogSpeed = 0;
+  private unimogSteer = 0;
+  private unimogWheels: THREE.Object3D[] = [];
+  private unimogHeadlights: THREE.SpotLight[] = [];
+  private unimogHeadlightMat!: THREE.MeshStandardMaterial;
+
+  private bikePos = new THREE.Vector3(-302, 50, 912);
+  private bikeHeading = -Math.PI / 2;
+  private bikeSpeed = 0;
+  private bikeSteer = 0;
+  private bikeLean = 0;
+  private bikeWheels: THREE.Object3D[] = [];
+  private bikeLegs: [THREE.Object3D, THREE.Object3D] = [new THREE.Object3D(), new THREE.Object3D()];
+  private bikeBodyTilt = new THREE.Group();
+  private bikePedalPhase = 0;
+
+  private footPos = new THREE.Vector3(-304, 50, 908);
+  private footHeading = 0;
+  private footSpeed = 0;
+  private footVelY = 0;
+  private footGrounded = true;
+  private footWalkPhase = 0;
+  private footLimbs!: {
+    leftLeg: THREE.Object3D;
+    rightLeg: THREE.Object3D;
+    leftArm: THREE.Object3D;
+    rightArm: THREE.Object3D;
+  };
+
+  private boatPos = new THREE.Vector3(SEBALD_PIER.westX - 18, WATER_LEVEL, SEBALD_PIER.z + 14);
+  private boatHeading = Math.PI * 0.5; // Facing West out into Starnberger See
+  private boatSpeed = 0;
+  private boatSteer = 0;
+  private boatWakeGroup = new THREE.Group();
+  private boatWakeMats: THREE.MeshBasicMaterial[] = [];
+  private boatLampMat!: THREE.MeshStandardMaterial;
+
+  private obstacles: ObstacleObb[] = [];
+
+  constructor(scene: THREE.Scene) {
+    this.buildUnimogMesh();
+    this.buildBikeMesh();
+    this.buildFootMesh();
+    this.buildBoatMesh();
+
+    // Place initial grounded positions
+    this.unimogPos.y = getDrivableGroundY(this.unimogPos.x, this.unimogPos.z);
+    this.bikePos.y = getDrivableGroundY(this.bikePos.x, this.bikePos.z);
+    this.footPos.y = getDrivableGroundY(this.footPos.x, this.footPos.z);
+    this.boatPos.y = WATER_LEVEL;
+
+    this.unimogGroup.visible = false;
+    this.bikeGroup.visible = false;
+    this.footGroup.visible = false;
+    // Always keep the wooden motorboat visibly moored off Sebald Pier so you can spot it from shore!
+    this.boatGroup.visible = true;
+    this.boatGroup.position.copy(this.boatPos);
+    this.boatGroup.rotation.y = this.boatHeading;
+
+    scene.add(this.unimogGroup, this.bikeGroup, this.footGroup, this.boatGroup);
+  }
+
+  public setBuildingObstacles(obbs: ObstacleObb[]): void {
+    this.obstacles = obbs;
+  }
+
+  public setNightMode(nightAmount: number): void {
+    const on = nightAmount > 0.25;
+    if (this.unimogHeadlightMat) {
+      this.unimogHeadlightMat.emissiveIntensity = on ? 2.6 : 0.2;
+    }
+    for (const sl of this.unimogHeadlights) {
+      sl.intensity = on ? nightAmount * 55 : 0;
+    }
+    if (this.boatLampMat) {
+      this.boatLampMat.emissiveIntensity = 0.2 + nightAmount * 2.4;
+    }
+  }
+
+  public switchMode(
+    next: VehicleMode,
+    scorpionPos: THREE.Vector3,
+    scorpionHeading: number
+  ): { toast: string; spawnPos: THREE.Vector3; spawnHeading: number } {
+    const prevPos = this.getActivePosition(scorpionPos).clone();
+    const prevHeading = this.getActiveHeading(scorpionHeading);
+    const wasBoat = this.mode === 'boat';
+
+    this.mode = next;
+    this.unimogGroup.visible = next === 'unimog';
+    this.bikeGroup.visible = next === 'bike';
+    this.footGroup.visible = next === 'foot';
+    this.boatGroup.visible = true; // Boat always stays visible on Starnberger See!
+
+    if (next === 'scorpion') {
+      return {
+        toast: 'CLAAS Scorpion 741 — Telehandler Mode',
+        spawnPos: scorpionPos.clone(),
+        spawnHeading: scorpionHeading
+      };
+    }
+
+    if (next === 'boat') {
+      // If boat was parked far away or first time, ensure it's on open water cleanly west of Sebald Pier
+      const shore = getShorelineX(this.boatPos.z);
+      if (this.boatPos.x > shore - 10) {
+        this.boatPos.set(SEBALD_PIER.westX - 18, WATER_LEVEL, SEBALD_PIER.z + 14);
+        this.boatHeading = Math.PI * 0.5;
+      }
+      this.boatSpeed = 0;
+      this.boatGroup.position.copy(this.boatPos);
+      this.boatGroup.rotation.y = this.boatHeading;
+      return {
+        toast: 'Starnberger See Wooden Motorboat — Cruise the lake!',
+        spawnPos: this.boatPos.clone(),
+        spawnHeading: this.boatHeading
+      };
+    }
+
+    // Switching to a land mode (Unimog, Bike, or On-Foot)
+    let landX = prevPos.x;
+    let landZ = prevPos.z;
+    let landH = prevHeading;
+
+    if (wasBoat) {
+      // Disembark neatly onto Sebald Pier or nearest dry shore!
+      const pierDist = Math.hypot(prevPos.x - SEBALD_PIER.westX, prevPos.z - SEBALD_PIER.z);
+      if (pierDist < 280) {
+        landX = SEBALD_PIER.eastX + 12;
+        landZ = SEBALD_PIER.z;
+        landH = -Math.PI / 2;
+      } else {
+        landX = getShorelineX(prevPos.z) + 12;
+        landZ = prevPos.z;
+        landH = -Math.PI / 2;
+      }
+    } else if (next === 'foot') {
+      // Step slightly beside the parked vehicle so you never stand inside the cab!
+      landX = prevPos.x + Math.cos(prevHeading) * 2.4;
+      landZ = prevPos.z - Math.sin(prevHeading) * 2.4;
+    }
+
+    const landY = getDrivableGroundY(landX, landZ);
+    if (next === 'unimog') {
+      this.unimogPos.set(landX, landY, landZ);
+      this.unimogHeading = landH;
+      this.unimogSpeed = 0;
+      this.syncUnimogVisuals(0);
+      return {
+        toast: 'Unimog 406 4×4 — Fast 82 km/h Valley Cruiser!',
+        spawnPos: this.unimogPos.clone(),
+        spawnHeading: landH
+      };
+    }
+    if (next === 'bike') {
+      this.bikePos.set(landX, landY, landZ);
+      this.bikeHeading = landH;
+      this.bikeSpeed = 0;
+      this.bikeLean = 0;
+      this.syncBikeVisuals(0);
+      return {
+        toast: 'Bavarian Touring Bike — Press [H] to ring the bell!',
+        spawnPos: this.bikePos.clone(),
+        spawnHeading: landH
+      };
+    }
+    // On-Foot Explorer
+    this.footPos.set(landX, landY, landZ);
+    this.footHeading = landH;
+    this.footSpeed = 0;
+    this.footVelY = 0;
+    this.footGrounded = true;
+    this.syncFootVisuals(0);
+    return {
+      toast: 'On-Foot Mode — [WASD] Walk · [Shift] Sprint · [Space] Jump',
+      spawnPos: this.footPos.clone(),
+      spawnHeading: landH
+    };
+  }
+
+  public teleportActive(x: number, z: number, heading: number): void {
+    const y = getDrivableGroundY(x, z);
+    if (this.mode === 'unimog') {
+      this.unimogPos.set(x, y, z);
+      this.unimogHeading = heading;
+      this.unimogSpeed = 0;
+      this.syncUnimogVisuals(0);
+    } else if (this.mode === 'bike') {
+      this.bikePos.set(x, y, z);
+      this.bikeHeading = heading;
+      this.bikeSpeed = 0;
+      this.bikeLean = 0;
+      this.syncBikeVisuals(0);
+    } else if (this.mode === 'foot') {
+      this.footPos.set(x, y, z);
+      this.footHeading = heading;
+      this.footSpeed = 0;
+      this.footVelY = 0;
+      this.syncFootVisuals(0);
+    } else if (this.mode === 'boat') {
+      const bx = Math.min(x, getShorelineX(z) - 18);
+      this.boatPos.set(bx, WATER_LEVEL, z);
+      this.boatHeading = heading;
+      this.boatSpeed = 0;
+      this.boatGroup.position.copy(this.boatPos);
+      this.boatGroup.rotation.y = this.boatHeading;
+    }
+  }
+
+  public getActivePosition(scorpionPos: THREE.Vector3): THREE.Vector3 {
+    if (this.mode === 'unimog') return this.unimogPos;
+    if (this.mode === 'bike') return this.bikePos;
+    if (this.mode === 'foot') return this.footPos;
+    if (this.mode === 'boat') return this.boatPos;
+    return scorpionPos;
+  }
+
+  public getActiveHeading(scorpionHeading: number): number {
+    if (this.mode === 'unimog') return this.unimogHeading;
+    if (this.mode === 'bike') return this.bikeHeading;
+    if (this.mode === 'foot') return this.footHeading;
+    if (this.mode === 'boat') return this.boatHeading;
+    return scorpionHeading;
+  }
+
+  public getActiveSpeedMs(scorpionSpeedMs: number): number {
+    if (this.mode === 'unimog') return this.unimogSpeed;
+    if (this.mode === 'bike') return this.bikeSpeed;
+    if (this.mode === 'foot') return this.footSpeed;
+    if (this.mode === 'boat') return this.boatSpeed;
+    return scorpionSpeedMs;
+  }
+
+  public getTelemetry(scorpionPos: THREE.Vector3, scorpionHeading: number, scorpionSpeedMs: number): VehicleTelemetry {
+    if (this.mode === 'unimog') {
+      return {
+        mode: 'unimog',
+        pos: this.unimogPos,
+        heading: this.unimogHeading,
+        speedMs: this.unimogSpeed,
+        eyePos: new THREE.Vector3(this.unimogPos.x, this.unimogPos.y + 2.05, this.unimogPos.z),
+        camDist: 11.5,
+        camHeight: 2.1,
+        camPitchDefault: 0.26,
+        label: 'Unimog 406'
+      };
+    }
+    if (this.mode === 'bike') {
+      return {
+        mode: 'bike',
+        pos: this.bikePos,
+        heading: this.bikeHeading,
+        speedMs: this.bikeSpeed,
+        eyePos: new THREE.Vector3(this.bikePos.x, this.bikePos.y + 1.62, this.bikePos.z),
+        camDist: 5.8,
+        camHeight: 1.55,
+        camPitchDefault: 0.22,
+        label: 'Touring Bike'
+      };
+    }
+    if (this.mode === 'foot') {
+      return {
+        mode: 'foot',
+        pos: this.footPos,
+        heading: this.footHeading,
+        speedMs: this.footSpeed,
+        eyePos: new THREE.Vector3(this.footPos.x, this.footPos.y + 1.65, this.footPos.z),
+        camDist: 5.0,
+        camHeight: 1.55,
+        camPitchDefault: 0.2,
+        label: 'On Foot'
+      };
+    }
+    if (this.mode === 'boat') {
+      return {
+        mode: 'boat',
+        pos: this.boatPos,
+        heading: this.boatHeading,
+        speedMs: this.boatSpeed,
+        eyePos: new THREE.Vector3(this.boatPos.x, this.boatPos.y + 1.55, this.boatPos.z),
+        camDist: 14.0,
+        camHeight: 2.2,
+        camPitchDefault: 0.25,
+        label: 'Lake Boat'
+      };
+    }
+    return {
+      mode: 'scorpion',
+      pos: scorpionPos,
+      heading: scorpionHeading,
+      speedMs: scorpionSpeedMs,
+      eyePos: scorpionPos.clone().add(new THREE.Vector3(0, 2.4, 0)),
+      camDist: 15.6,
+      camHeight: 2.35,
+      camPitchDefault: 0.31,
+      label: 'Scorpion 741'
+    };
+  }
+
+  private resolveHorizontalObstacles(pos: THREE.Vector3, radius: number): boolean {
+    let hit = false;
+    // Keep inside outer terrain bounds softly
+    pos.x = THREE.MathUtils.clamp(pos.x, WORLD_MIN_X + 6, WORLD_MAX_X - 6);
+    pos.z = THREE.MathUtils.clamp(pos.z, WORLD_MIN_Z + 6, WORLD_MAX_Z - 6);
+
+    // Keep land vehicles out of deep Starnberger See (allow driving onto Sebald Pier!)
+    const onPier =
+      Math.abs(pos.z - SEBALD_PIER.z) <= SEBALD_PIER.halfWidth &&
+      pos.x <= SEBALD_PIER.eastX + 4 &&
+      pos.x >= SEBALD_PIER.westX + 1.5;
+    if (!onPier) {
+      const minX = getShorelineX(pos.z) - 2.0;
+      if (pos.x < minX) {
+        pos.x = minX;
+        hit = true;
+      }
+    }
+
+    // Keep smoothly clear of Dairy Barn side walls while leaving feed alley wide open!
+    const inDairyZ = Math.abs(pos.z - DAIRY_BARN_CENTER.z) < 30.2;
+    if (inDairyZ && Math.abs(pos.x - DAIRY_BARN_CENTER.x) < 14.5) {
+      // Allow free passage inside feed alley (world x ~ 569.3 .. 573.5)
+      if (pos.x > 568.5 && pos.x < 574.2) {
+        if (pos.x < 569.4 + radius) pos.x = 569.4 + radius;
+        if (pos.x > 573.4 - radius) pos.x = 573.4 - radius;
+      } else {
+        // Push out of Dairy Barn exterior side walls cleanly
+        const penW = pos.x - (DAIRY_BARN_CENTER.x - 14.2 - radius);
+        const penE = DAIRY_BARN_CENTER.x + 14.2 + radius - pos.x;
+        const penN = pos.z - (DAIRY_BARN_CENTER.z - 30.0 - radius);
+        const penS = DAIRY_BARN_CENTER.z + 30.0 + radius - pos.z;
+        const m = Math.min(penW, penE, penN, penS);
+        if (m === penW) pos.x = DAIRY_BARN_CENTER.x - 14.2 - radius;
+        else if (m === penE) pos.x = DAIRY_BARN_CENTER.x + 14.2 + radius;
+        else if (m === penN) pos.z = DAIRY_BARN_CENTER.z - 30.0 - radius;
+        else pos.z = DAIRY_BARN_CENTER.z + 30.0 + radius;
+        hit = true;
+      }
+    }
+
+    // Exact rotated OBB collision against all 626 LoD2 buildings & hero landmarks (zero invisible road walls!)
+    for (let i = 0; i < this.obstacles.length; i++) {
+      const b = this.obstacles[i];
+      const dx = pos.x - b.x;
+      const dz = pos.z - b.z;
+      const maxD = b.boundR + radius;
+      if (dx * dx + dz * dz > maxD * maxD) continue;
+      // Rotate into OBB local frame (inverse of rotY)
+      const lx = dx * b.cos - dz * b.sin;
+      const lz = dx * b.sin + dz * b.cos;
+      const ex = b.hw + radius;
+      const ez = b.hd + radius;
+      if (Math.abs(lx) >= ex || Math.abs(lz) >= ez) continue;
+      const penX = ex - Math.abs(lx);
+      const penZ = ez - Math.abs(lz);
+      let nlx = lx;
+      let nlz = lz;
+      if (penX < penZ) {
+        nlx = lx >= 0 ? ex : -ex;
+      } else {
+        nlz = lz >= 0 ? ez : -ez;
+      }
+      // Rotate back to world space
+      pos.x = b.x + nlx * b.cos + nlz * b.sin;
+      pos.z = b.z - nlx * b.sin + nlz * b.cos;
+      hit = true;
+    }
+    return hit;
+  }
+
+  public update(dt: number, elapsed: number, input: ExplorerInput): void {
+    // Always gently bob the moored wooden boat even when driving on land!
+    if (this.mode !== 'boat') {
+      this.boatGroup.position.y = WATER_LEVEL + Math.sin(elapsed * 1.6) * 0.06;
+      this.boatGroup.rotation.z = Math.sin(elapsed * 1.1) * 0.035;
+      this.boatWakeGroup.visible = false;
+    }
+
+    if (this.mode === 'unimog') {
+      this.updateUnimog(dt, input);
+    } else if (this.mode === 'bike') {
+      this.updateBike(dt, input);
+    } else if (this.mode === 'foot') {
+      this.updateFoot(dt, input);
+    } else if (this.mode === 'boat') {
+      this.updateBoat(dt, elapsed, input);
+    }
+  }
+
+  private updateUnimog(dt: number, input: ExplorerInput): void {
+    const maxFwd = input.boost ? 22.8 : 16.5; // 82 km/h boost / 60 km/h cruise!
+    const maxRev = -7.5;
+    const accel = input.boost ? 11.5 : 8.2;
+    const brakeDecel = 18.0;
+    const coastDrag = 3.2;
+
+    if (Math.abs(input.throttle) > 0.05) {
+      const braking = input.throttle * this.unimogSpeed < -0.3;
+      if (braking) {
+        this.unimogSpeed += Math.sign(input.throttle) * brakeDecel * dt;
+      } else {
+        this.unimogSpeed += input.throttle * accel * dt;
+      }
+    } else {
+      const drop = coastDrag * dt;
+      if (Math.abs(this.unimogSpeed) <= drop) this.unimogSpeed = 0;
+      else this.unimogSpeed -= Math.sign(this.unimogSpeed) * drop;
+    }
+    this.unimogSpeed = THREE.MathUtils.clamp(this.unimogSpeed, maxRev, maxFwd);
+
+    const steerRate = THREE.MathUtils.lerp(2.2, 0.92, THREE.MathUtils.clamp(Math.abs(this.unimogSpeed) / 22, 0, 1));
+    this.unimogSteer += (input.steer - this.unimogSteer) * Math.min(1, dt * 8);
+    if (Math.abs(this.unimogSpeed) > 0.15) {
+      const dirSign = this.unimogSpeed >= 0 ? 1 : -1;
+      const speedFactor = Math.min(1, Math.abs(this.unimogSpeed) / 3.5);
+      this.unimogHeading += this.unimogSteer * steerRate * speedFactor * dirSign * dt;
+    }
+
+    const fwdX = -Math.sin(this.unimogHeading);
+    const fwdZ = -Math.cos(this.unimogHeading);
+    this.unimogPos.x += fwdX * this.unimogSpeed * dt;
+    this.unimogPos.z += fwdZ * this.unimogSpeed * dt;
+    if (this.resolveHorizontalObstacles(this.unimogPos, 1.35)) {
+      this.unimogSpeed *= 0.35;
+    }
+    this.unimogPos.y = getDrivableGroundY(this.unimogPos.x, this.unimogPos.z);
+    this.syncUnimogVisuals(dt);
+  }
+
+  private syncUnimogVisuals(dt: number): void {
+    this.unimogGroup.position.copy(this.unimogPos);
+    // Align cleanly to local terrain slope (pitch & roll) + slight suspension body roll on fast corners!
+    const fwdX = -Math.sin(this.unimogHeading);
+    const fwdZ = -Math.cos(this.unimogHeading);
+    const rightX = Math.cos(this.unimogHeading);
+    const rightZ = -Math.sin(this.unimogHeading);
+    const yF = getDrivableGroundY(this.unimogPos.x + fwdX * 1.5, this.unimogPos.z + fwdZ * 1.5);
+    const yB = getDrivableGroundY(this.unimogPos.x - fwdX * 1.5, this.unimogPos.z - fwdZ * 1.5);
+    const yR = getDrivableGroundY(this.unimogPos.x + rightX * 1.0, this.unimogPos.z + rightZ * 1.0);
+    const yL = getDrivableGroundY(this.unimogPos.x - rightX * 1.0, this.unimogPos.z - rightZ * 1.0);
+    const slopePitch = Math.atan2(yF - yB, 3.0);
+    const slopeRoll = Math.atan2(yL - yR, 2.0);
+    const turnRoll = -this.unimogSteer * THREE.MathUtils.clamp(this.unimogSpeed / 20, -1, 1) * 0.085;
+    this.unimogGroup.rotation.order = 'YXZ';
+    this.unimogGroup.rotation.set(slopePitch, this.unimogHeading, slopeRoll + turnRoll);
+
+    const wheelSpin = (this.unimogSpeed * dt) / 0.54;
+    for (const w of this.unimogWheels) {
+      w.rotation.x -= wheelSpin;
+    }
+  }
+
+  private updateBike(dt: number, input: ExplorerInput): void {
+    const maxFwd = input.boost ? 9.4 : 6.8; // ~34 km/h sprint / ~24 km/h cruise
+    const accel = input.boost ? 7.5 : 5.2;
+    if (input.throttle > 0.05) {
+      this.bikeSpeed += input.throttle * accel * dt;
+    } else if (input.throttle < -0.05) {
+      if (this.bikeSpeed > 0.2) this.bikeSpeed = Math.max(0, this.bikeSpeed - 12.0 * dt);
+      else this.bikeSpeed = Math.max(-2.2, this.bikeSpeed + input.throttle * 3.0 * dt);
+    } else {
+      const drag = 2.0 * dt;
+      if (Math.abs(this.bikeSpeed) <= drag) this.bikeSpeed = 0;
+      else this.bikeSpeed -= Math.sign(this.bikeSpeed) * drag;
+    }
+    this.bikeSpeed = THREE.MathUtils.clamp(this.bikeSpeed, -2.2, maxFwd);
+
+    this.bikeSteer += (input.steer - this.bikeSteer) * Math.min(1, dt * 10);
+    const speedNorm = Math.min(1, Math.abs(this.bikeSpeed) / 2.2);
+    const turnRate = THREE.MathUtils.lerp(2.7, 1.55, THREE.MathUtils.clamp(Math.abs(this.bikeSpeed) / 9, 0, 1));
+    if (Math.abs(this.bikeSpeed) > 0.1) {
+      this.bikeHeading += this.bikeSteer * turnRate * speedNorm * (this.bikeSpeed >= 0 ? 1 : -1) * dt;
+    } else if (Math.abs(input.steer) > 0.1) {
+      // Allow pivoting handlebars while standing
+      this.bikeHeading += input.steer * 1.4 * dt;
+    }
+
+    const targetLean = this.bikeSteer * THREE.MathUtils.clamp(this.bikeSpeed / 8.5, -0.5, 1) * 0.34;
+    this.bikeLean += (targetLean - this.bikeLean) * Math.min(1, dt * 8);
+
+    const fwdX = -Math.sin(this.bikeHeading);
+    const fwdZ = -Math.cos(this.bikeHeading);
+    this.bikePos.x += fwdX * this.bikeSpeed * dt;
+    this.bikePos.z += fwdZ * this.bikeSpeed * dt;
+    if (this.resolveHorizontalObstacles(this.bikePos, 0.55)) {
+      this.bikeSpeed *= 0.25;
+    }
+    this.bikePos.y = getDrivableGroundY(this.bikePos.x, this.bikePos.z);
+    this.syncBikeVisuals(dt);
+  }
+
+  private syncBikeVisuals(dt: number): void {
+    this.bikeGroup.position.copy(this.bikePos);
+    const fwdX = -Math.sin(this.bikeHeading);
+    const fwdZ = -Math.cos(this.bikeHeading);
+    const yF = getDrivableGroundY(this.bikePos.x + fwdX * 0.8, this.bikePos.z + fwdZ * 0.8);
+    const yB = getDrivableGroundY(this.bikePos.x - fwdX * 0.8, this.bikePos.z - fwdZ * 0.8);
+    const slopePitch = Math.atan2(yF - yB, 1.6);
+    this.bikeGroup.rotation.order = 'YXZ';
+    this.bikeGroup.rotation.set(slopePitch, this.bikeHeading, 0);
+    this.bikeBodyTilt.rotation.z = this.bikeLean;
+
+    const wheelSpin = (this.bikeSpeed * dt) / 0.36;
+    for (const w of this.bikeWheels) w.rotation.x -= wheelSpin;
+    if (Math.abs(this.bikeSpeed) > 0.15) {
+      this.bikePedalPhase += this.bikeSpeed * dt * 2.4;
+      this.bikeLegs[0].rotation.x = Math.sin(this.bikePedalPhase) * 0.52;
+      this.bikeLegs[1].rotation.x = -Math.sin(this.bikePedalPhase) * 0.52;
+    } else {
+      this.bikeLegs[0].rotation.x *= 0.85;
+      this.bikeLegs[1].rotation.x *= 0.85;
+    }
+  }
+
+  private updateFoot(dt: number, input: ExplorerInput): void {
+    // Turn smoothly with A/D, walk/sprint forward/back with W/S, jump with Space!
+    this.footHeading += input.steer * 2.6 * dt;
+    const maxSpd = input.boost ? 5.2 : 2.3; // ~18.7 km/h brisk jog / ~8.3 km/h walk
+    const targetSpd = input.throttle * maxSpd;
+    this.footSpeed += (targetSpd - this.footSpeed) * Math.min(1, dt * 12);
+
+    const fwdX = -Math.sin(this.footHeading);
+    const fwdZ = -Math.cos(this.footHeading);
+    this.footPos.x += fwdX * this.footSpeed * dt;
+    this.footPos.z += fwdZ * this.footSpeed * dt;
+    this.resolveHorizontalObstacles(this.footPos, 0.42);
+
+    const groundY = getDrivableGroundY(this.footPos.x, this.footPos.z);
+    if (input.jump && this.footGrounded) {
+      this.footVelY = 6.2;
+      this.footGrounded = false;
+    }
+    if (!this.footGrounded) {
+      this.footVelY -= 16.5 * dt;
+      this.footPos.y += this.footVelY * dt;
+      if (this.footPos.y <= groundY) {
+        this.footPos.y = groundY;
+        this.footVelY = 0;
+        this.footGrounded = true;
+      }
+    } else {
+      this.footPos.y = groundY;
+    }
+    this.syncFootVisuals(dt);
+  }
+
+  private syncFootVisuals(dt: number): void {
+    this.footGroup.position.copy(this.footPos);
+    this.footGroup.rotation.set(0, this.footHeading, 0);
+    if (Math.abs(this.footSpeed) > 0.15 && this.footGrounded) {
+      this.footWalkPhase += Math.abs(this.footSpeed) * dt * 3.2;
+      const sw = Math.sin(this.footWalkPhase) * 0.65;
+      this.footLimbs.leftLeg.rotation.x = sw;
+      this.footLimbs.rightLeg.rotation.x = -sw;
+      this.footLimbs.leftArm.rotation.x = -sw * 0.75;
+      this.footLimbs.rightArm.rotation.x = sw * 0.75;
+    } else {
+      this.footLimbs.leftLeg.rotation.x *= 0.82;
+      this.footLimbs.rightLeg.rotation.x *= 0.82;
+      this.footLimbs.leftArm.rotation.x *= 0.82;
+      this.footLimbs.rightArm.rotation.x *= 0.82;
+    }
+  }
+
+  private updateBoat(dt: number, elapsed: number, input: ExplorerInput): void {
+    const maxFwd = input.boost ? 13.5 : 9.2; // ~48 km/h full throttle / ~33 km/h cruise
+    const maxRev = -3.8;
+    if (Math.abs(input.throttle) > 0.05) {
+      this.boatSpeed += input.throttle * (input.boost ? 6.8 : 4.6) * dt;
+    } else {
+      const drag = 1.9 * dt;
+      if (Math.abs(this.boatSpeed) <= drag) this.boatSpeed = 0;
+      else this.boatSpeed -= Math.sign(this.boatSpeed) * drag;
+    }
+    this.boatSpeed = THREE.MathUtils.clamp(this.boatSpeed, maxRev, maxFwd);
+
+    this.boatSteer += (input.steer - this.boatSteer) * Math.min(1, dt * 4.5);
+    const turnAbility = 0.45 + Math.min(1, Math.abs(this.boatSpeed) / 4.0) * 0.85;
+    this.boatHeading += this.boatSteer * turnAbility * (this.boatSpeed >= -0.1 ? 1 : -1) * dt;
+
+    const fwdX = -Math.sin(this.boatHeading);
+    const fwdZ = -Math.cos(this.boatHeading);
+    this.boatPos.x += fwdX * this.boatSpeed * dt;
+    this.boatPos.z += fwdZ * this.boatSpeed * dt;
+
+    // Keep smoothly on Starnberger See water (west of shoreline & inside lake bounds)
+    const maxWaterX = getShorelineX(this.boatPos.z) - 8.5;
+    if (this.boatPos.x > maxWaterX) {
+      this.boatPos.x = maxWaterX;
+      this.boatSpeed *= 0.45;
+    }
+    this.boatPos.x = THREE.MathUtils.clamp(this.boatPos.x, WORLD_MIN_X + 20, maxWaterX);
+    this.boatPos.z = THREE.MathUtils.clamp(this.boatPos.z, WORLD_MIN_Z + 20, WORLD_MAX_Z - 20);
+    this.boatPos.y = WATER_LEVEL + Math.sin(elapsed * 2.2) * 0.07;
+
+    // Realistic boat bow rise on plane + gentle banking roll into turns!
+    const bowRise = THREE.MathUtils.clamp(this.boatSpeed / 14, -0.04, 0.14);
+    const bankRoll = this.boatSteer * THREE.MathUtils.clamp(this.boatSpeed / 12, -0.5, 1) * 0.22;
+    this.boatGroup.position.copy(this.boatPos);
+    this.boatGroup.rotation.order = 'YXZ';
+    this.boatGroup.rotation.set(bowRise + Math.sin(elapsed * 1.9) * 0.02, this.boatHeading, bankRoll);
+
+    const spdAbs = Math.abs(this.boatSpeed);
+    this.boatWakeGroup.visible = spdAbs > 0.8;
+    if (this.boatWakeGroup.visible) {
+      const lenScale = 0.45 + spdAbs * 0.14;
+      const widScale = 0.72 + spdAbs * 0.055;
+      this.boatWakeGroup.scale.set(widScale, 1, lenScale);
+      const op = THREE.MathUtils.clamp(spdAbs / 12, 0.16, 0.58);
+      for (const wm of this.boatWakeMats) {
+        wm.opacity = op;
+      }
+    }
+  }
+
+  // =========================================================================
+  // STYLIZED BAVARIAN VEHICLE MESH BUILDERS
+  // =========================================================================
+  private buildUnimogMesh(): void {
+    const greenCab = new THREE.MeshStandardMaterial({ color: 0x3b6334, roughness: 0.48, metalness: 0.2 });
+    const darkChassis = new THREE.MeshStandardMaterial({ color: 0x26292d, roughness: 0.75, metalness: 0.4 });
+    const bedWood = new THREE.MeshStandardMaterial({ color: 0x875e38, roughness: 0.88 });
+    const glass = new THREE.MeshStandardMaterial({ color: 0x8eb8d6, roughness: 0.15, metalness: 0.25, transparent: true, opacity: 0.72 });
+    const tireMat = new THREE.MeshStandardMaterial({ color: 0x1e2022, roughness: 0.9 });
+    const rimMat = new THREE.MeshStandardMaterial({ color: 0xd9481e, roughness: 0.45, metalness: 0.25 });
+    const tailRed = new THREE.MeshStandardMaterial({ color: 0xcc2218, emissive: 0x991108, emissiveIntensity: 0.45 });
+    this.unimogHeadlightMat = new THREE.MeshStandardMaterial({ color: 0xfff8dc, emissive: 0xffe4a0, emissiveIntensity: 0.2 });
+
+    // Heavy ladder chassis & bumpers
+    const frame = new THREE.Mesh(new THREE.BoxGeometry(1.92, 0.42, 4.35), darkChassis);
+    frame.position.set(0, 0.72, 0);
+    frame.castShadow = true;
+    this.unimogGroup.add(frame);
+
+    // Classic snub-nose Unimog 406 green cab (forward = -Z)
+    const nose = new THREE.Mesh(new THREE.BoxGeometry(1.96, 0.82, 1.05), greenCab);
+    nose.position.set(0, 1.32, -1.62);
+    nose.castShadow = true;
+    this.unimogGroup.add(nose);
+
+    const cabLower = new THREE.Mesh(new THREE.BoxGeometry(2.02, 0.86, 1.45), greenCab);
+    cabLower.position.set(0, 1.35, -0.45);
+    cabLower.castShadow = true;
+    this.unimogGroup.add(cabLower);
+
+    const cabGlass = new THREE.Mesh(new THREE.BoxGeometry(1.94, 0.74, 1.36), glass);
+    cabGlass.position.set(0, 2.1, -0.45);
+    this.unimogGroup.add(cabGlass);
+
+    const cabRoof = new THREE.Mesh(new THREE.BoxGeometry(2.04, 0.14, 1.52), greenCab);
+    cabRoof.position.set(0, 2.52, -0.45);
+    cabRoof.castShadow = true;
+    this.unimogGroup.add(cabRoof);
+
+    // Tall vertical exhaust stack behind cab
+    const exhaust = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.06, 1.75, 8), darkChassis);
+    exhaust.position.set(-1.02, 1.9, 0.22);
+    this.unimogGroup.add(exhaust);
+
+    // Wooden drop-side farm flatbed + slatted rails, rear bumper, roof beacon & spare hay bale!
+    const bed = new THREE.Mesh(new THREE.BoxGeometry(2.04, 0.56, 1.98), bedWood);
+    bed.position.set(0, 1.22, 1.22);
+    bed.castShadow = true;
+    this.unimogGroup.add(bed);
+    // Steel corner stakes & horizontal side rail accents
+    const railMat = new THREE.MeshStandardMaterial({ color: 0x6b4726, roughness: 0.85 });
+    for (const sx of [-1.03, 1.03]) {
+      const sideRail = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.14, 1.96), railMat);
+      sideRail.position.set(sx, 1.62, 1.22);
+      this.unimogGroup.add(sideRail);
+    }
+    const rearBumper = new THREE.Mesh(new THREE.BoxGeometry(2.08, 0.16, 0.14), darkChassis);
+    rearBumper.position.set(0, 0.72, 2.22);
+    this.unimogGroup.add(rearBumper);
+    // Amber rotating work beacon on cab roof + twin side mirrors + front grille bar
+    const beacon = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.09, 0.11, 0.18, 10),
+      new THREE.MeshStandardMaterial({ color: 0xffa010, emissive: 0xff8000, emissiveIntensity: 0.65 })
+    );
+    beacon.position.set(0.55, 2.68, -0.45);
+    this.unimogGroup.add(beacon);
+    for (const sx of [-1.12, 1.12]) {
+      const mirror = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.28, 0.14), darkChassis);
+      mirror.position.set(sx, 2.02, -0.92);
+      this.unimogGroup.add(mirror);
+    }
+    const grille = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.42, 0.06), darkChassis);
+    grille.position.set(0, 1.32, -2.16);
+    this.unimogGroup.add(grille);
+
+    const hayLoad = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.54, 0.54, 1.24, 12),
+      new THREE.MeshStandardMaterial({ color: 0xcba64c, roughness: 0.94 })
+    );
+    hayLoad.rotation.z = Math.PI / 2;
+    hayLoad.position.set(0, 1.7, 1.24);
+    this.unimogGroup.add(hayLoad);
+
+    // Round headlights & working spotlights
+    for (const sx of [-0.72, 0.72]) {
+      const lamp = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.08, 10), this.unimogHeadlightMat);
+      lamp.rotation.x = Math.PI / 2;
+      lamp.position.set(sx, 1.25, -2.16);
+      this.unimogGroup.add(lamp);
+
+      const tail = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.14, 0.06), tailRed);
+      tail.position.set(sx, 0.85, 2.2);
+      this.unimogGroup.add(tail);
+
+      const sl = new THREE.SpotLight(0xfff0c8, 0, 38, Math.PI / 4, 0.45, 1.4);
+      sl.position.set(sx, 1.3, -2.1);
+      const tgt = new THREE.Object3D();
+      tgt.position.set(sx, 0.2, -16);
+      this.unimogGroup.add(sl, tgt);
+      sl.target = tgt;
+      this.unimogHeadlights.push(sl);
+    }
+
+    // 4 rugged 4x4 portal-axle wheels
+    const wheelGeo = new THREE.CylinderGeometry(0.54, 0.54, 0.36, 14);
+    wheelGeo.rotateZ(Math.PI / 2);
+    const rimGeo = new THREE.CylinderGeometry(0.3, 0.3, 0.39, 10);
+    rimGeo.rotateZ(Math.PI / 2);
+    for (const [wx, wz] of [
+      [-1.02, -1.35],
+      [1.02, -1.35],
+      [-1.02, 1.32],
+      [1.02, 1.32]
+    ]) {
+      const wg = new THREE.Group();
+      wg.position.set(wx, 0.54, wz);
+      const tire = new THREE.Mesh(wheelGeo, tireMat);
+      tire.castShadow = true;
+      const rim = new THREE.Mesh(rimGeo, rimMat);
+      wg.add(tire, rim);
+      this.unimogGroup.add(wg);
+      this.unimogWheels.push(wg);
+    }
+  }
+
+  private buildBikeMesh(): void {
+    this.bikeGroup.add(this.bikeBodyTilt);
+    const frameMat = new THREE.MeshStandardMaterial({ color: 0x1d7a8a, roughness: 0.35, metalness: 0.45 });
+    const chrome = new THREE.MeshStandardMaterial({ color: 0xcfd6dc, roughness: 0.3, metalness: 0.8 });
+    const tireMat = new THREE.MeshStandardMaterial({ color: 0x202226, roughness: 0.88 });
+    const wicker = new THREE.MeshStandardMaterial({ color: 0xb58648, roughness: 0.9 });
+    const jacket = new THREE.MeshStandardMaterial({ color: 0xc9422c, roughness: 0.8 });
+    const pants = new THREE.MeshStandardMaterial({ color: 0x2a3b52, roughness: 0.9 });
+    const skin = new THREE.MeshStandardMaterial({ color: 0xf2c59d, roughness: 0.75 });
+    const helmetMat = new THREE.MeshStandardMaterial({ color: 0xe8d028, roughness: 0.4 });
+
+    // Wheels (torus tire + center hub)
+    const wheelGeo = new THREE.TorusGeometry(0.34, 0.045, 7, 16);
+    wheelGeo.rotateY(Math.PI / 2);
+    for (const wz of [-0.62, 0.58]) {
+      const wg = new THREE.Group();
+      wg.position.set(0, 0.36, wz);
+      const tire = new THREE.Mesh(wheelGeo, tireMat);
+      tire.castShadow = true;
+      const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.1, 8), chrome);
+      hub.rotation.z = Math.PI / 2;
+      const spoke = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.64, 0.02), chrome);
+      wg.add(tire, hub, spoke);
+      this.bikeBodyTilt.add(wg);
+      this.bikeWheels.push(wg);
+    }
+
+    // Steel bicycle frame, handlebars & front wicker basket!
+    const topTube = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 0.88, 6), frameMat);
+    topTube.rotation.x = Math.PI / 2;
+    topTube.position.set(0, 0.78, -0.06);
+    const seatPost = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.026, 0.72, 6), frameMat);
+    seatPost.position.set(0, 0.65, 0.28);
+    const fork = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.026, 0.78, 6), frameMat);
+    fork.rotation.x = 0.22;
+    fork.position.set(0, 0.68, -0.54);
+    const bars = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.62, 6), chrome);
+    bars.rotation.z = Math.PI / 2;
+    bars.position.set(0, 1.04, -0.46);
+    const basket = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.24, 0.24), wicker);
+    basket.position.set(0, 0.94, -0.66);
+    this.bikeBodyTilt.add(topTube, seatPost, fork, bars, basket);
+
+    // Charming cyclist sitting on saddle with animated pedaling legs!
+    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.56, 0.24), jacket);
+    torso.position.set(0, 1.24, 0.14);
+    torso.rotation.x = -0.32;
+    torso.castShadow = true;
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.18, 8, 6), skin);
+    head.position.set(0, 1.64, 0.02);
+    const helmet = new THREE.Mesh(new THREE.SphereGeometry(0.2, 8, 6, 0, Math.PI * 2, 0, Math.PI * 0.55), helmetMat);
+    helmet.position.set(0, 1.67, 0.02);
+    this.bikeBodyTilt.add(torso, head, helmet);
+
+    for (const side of [-1, 1]) {
+      const arm = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.48, 0.11), jacket);
+      arm.position.set(side * 0.26, 1.22, -0.2);
+      arm.rotation.x = -1.05;
+      this.bikeBodyTilt.add(arm);
+
+      const legPivot = new THREE.Group();
+      legPivot.position.set(side * 0.14, 0.95, 0.22);
+      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.58, 0.14), pants);
+      leg.position.set(0, -0.26, -0.08);
+      legPivot.add(leg);
+      this.bikeBodyTilt.add(legPivot);
+      this.bikeLegs[side < 0 ? 0 : 1] = legPivot;
+    }
+  }
+
+  private buildFootMesh(): void {
+    const jacket = new THREE.MeshStandardMaterial({ color: 0x2d6b3c, roughness: 0.82 });
+    const pants = new THREE.MeshStandardMaterial({ color: 0x3b2c20, roughness: 0.9 });
+    const skin = new THREE.MeshStandardMaterial({ color: 0xf2c59d, roughness: 0.75 });
+    const hatMat = new THREE.MeshStandardMaterial({ color: 0x523b26, roughness: 0.88 });
+    const packMat = new THREE.MeshStandardMaterial({ color: 0xc95e28, roughness: 0.85 });
+
+    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.62, 0.28), jacket);
+    torso.position.y = 1.06;
+    torso.castShadow = true;
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.2, 8, 6), skin);
+    head.position.y = 1.56;
+    const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.34, 0.04, 10), hatMat);
+    brim.position.y = 1.68;
+    const crown = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.21, 0.14, 10), hatMat);
+    crown.position.y = 1.76;
+    const pack = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.44, 0.18), packMat);
+    pack.position.set(0, 1.1, 0.22); // Back is +Z because forward is -Z!
+    this.footGroup.add(torso, head, brim, crown, pack);
+
+    const makeLimb = (w: number, h: number, mat: THREE.Material, x: number, y: number): THREE.Group => {
+      const p = new THREE.Group();
+      p.position.set(x, y, 0);
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, w), mat);
+      m.position.y = -h * 0.45;
+      m.castShadow = true;
+      p.add(m);
+      this.footGroup.add(p);
+      return p;
+    };
+
+    this.footLimbs = {
+      leftLeg: makeLimb(0.16, 0.68, pants, -0.13, 0.74),
+      rightLeg: makeLimb(0.16, 0.68, pants, 0.13, 0.74),
+      leftArm: makeLimb(0.14, 0.56, jacket, -0.32, 1.32),
+      rightArm: makeLimb(0.14, 0.56, jacket, 0.32, 1.32)
+    };
+  }
+
+  private buildBoatMesh(): void {
+    const mahogany = new THREE.MeshStandardMaterial({ color: 0x733619, roughness: 0.32, metalness: 0.14 });
+    const hullCream = new THREE.MeshStandardMaterial({ color: 0xf4efe2, roughness: 0.44 });
+    const navyStripe = new THREE.MeshStandardMaterial({ color: 0x1b3c6e, roughness: 0.45 });
+    const chrome = new THREE.MeshStandardMaterial({ color: 0xdce4ea, roughness: 0.22, metalness: 0.85 });
+    const glass = new THREE.MeshStandardMaterial({ color: 0x9ed4f0, roughness: 0.12, transparent: true, opacity: 0.65 });
+    const motorDark = new THREE.MeshStandardMaterial({ color: 0x262a30, roughness: 0.5, metalness: 0.55 });
+    const seatLeather = new THREE.MeshStandardMaterial({ color: 0xd8c6a6, roughness: 0.78 });
+    const jacket = new THREE.MeshStandardMaterial({ color: 0x1b6db8, roughness: 0.8 });
+    const skin = new THREE.MeshStandardMaterial({ color: 0xf2c59d, roughness: 0.75 });
+    this.boatLampMat = new THREE.MeshStandardMaterial({ color: 0xfff5c0, emissive: 0xffd570, emissiveIntensity: 0.3 });
+
+    // Classic Starnberger See pointed Riva-style wooden launch (bow = -Z, stern = +Z!)
+    // Shape drawn in XY plane; after rotateX(-PI/2), shape +Y maps to world -Z (bow!), shape -Y maps to +Z (stern!)
+    const makeHullShape = (wHalf: number, sternZ: number, bowZ: number): THREE.Shape => {
+      const s = new THREE.Shape();
+      s.moveTo(-wHalf * 0.86, -sternZ);
+      s.lineTo(wHalf * 0.86, -sternZ);
+      s.quadraticCurveTo(wHalf * 1.06, -sternZ * 0.15, wHalf * 0.94, bowZ * 0.35);
+      s.quadraticCurveTo(wHalf * 0.65, bowZ * 0.82, 0, bowZ);
+      s.quadraticCurveTo(-wHalf * 0.65, bowZ * 0.82, -wHalf * 0.94, bowZ * 0.35);
+      s.quadraticCurveTo(-wHalf * 1.06, -sternZ * 0.15, -wHalf * 0.86, -sternZ);
+      return s;
+    };
+
+    const hullGeo = new THREE.ExtrudeGeometry(makeHullShape(1.12, 2.55, 3.65), { depth: 0.58, bevelEnabled: false });
+    hullGeo.rotateX(-Math.PI / 2);
+    const lowerHull = new THREE.Mesh(hullGeo, hullCream);
+    lowerHull.position.y = -0.05;
+    lowerHull.castShadow = true;
+
+    const stripeGeo = new THREE.ExtrudeGeometry(makeHullShape(1.14, 2.56, 3.67), { depth: 0.12, bevelEnabled: false });
+    stripeGeo.rotateX(-Math.PI / 2);
+    const waterlineStripe = new THREE.Mesh(stripeGeo, navyStripe);
+    waterlineStripe.position.y = 0.22;
+
+    const deckGeo = new THREE.ExtrudeGeometry(makeHullShape(1.16, 2.58, 3.72), { depth: 0.14, bevelEnabled: false });
+    deckGeo.rotateX(-Math.PI / 2);
+    const deck = new THREE.Mesh(deckGeo, mahogany);
+    deck.position.y = 0.53;
+    deck.castShadow = true;
+
+    // Recessed mahogany cockpit & cream upholstered bench seat
+    const cockpit = new THREE.Mesh(new THREE.BoxGeometry(1.66, 0.22, 2.35), new THREE.MeshStandardMaterial({ color: 0x3b2416, roughness: 0.88 }));
+    cockpit.position.set(0, 0.58, 0.52);
+    const bench = new THREE.Mesh(new THREE.BoxGeometry(1.52, 0.32, 0.58), seatLeather);
+    bench.position.set(0, 0.72, 1.25);
+
+    // Chrome-framed raked windshield & bow spotlight
+    const windshield = new THREE.Mesh(new THREE.BoxGeometry(1.68, 0.5, 0.08), glass);
+    windshield.position.set(0, 0.92, -0.78);
+    windshield.rotation.x = -0.4;
+    const frameTop = new THREE.Mesh(new THREE.BoxGeometry(1.72, 0.05, 0.09), chrome);
+    frameTop.position.set(0, 1.15, -0.68);
+    const bowLamp = new THREE.Mesh(new THREE.SphereGeometry(0.1, 8, 6), this.boatLampMat);
+    bowLamp.position.set(0, 0.74, -3.15);
+
+    // Outboard motor mounted cleanly on stern transom (+Z)
+    const outboard = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.92, 0.48), motorDark);
+    outboard.position.set(0, 0.55, 2.78);
+
+    // Captain seated behind windshield
+    const capTorso = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.52, 0.26), jacket);
+    capTorso.position.set(0, 0.96, 0.28);
+    const capHead = new THREE.Mesh(new THREE.SphereGeometry(0.19, 8, 6), skin);
+    capHead.position.set(0, 1.38, 0.28);
+
+    // Clean flat foamy V-wake trailing strictly BEHIND the stern (+Z)!
+    this.boatWakeGroup.position.set(0, 0.06, 2.7);
+    this.boatWakeGroup.visible = false;
+    this.boatWakeMats = [];
+    const wakeLeftMat = new THREE.MeshBasicMaterial({ color: 0xeef8ff, transparent: true, opacity: 0.48, depthWrite: false, side: THREE.DoubleSide });
+    const wakeRightMat = wakeLeftMat.clone();
+    const wakeCenterMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.36, depthWrite: false, side: THREE.DoubleSide });
+    this.boatWakeMats.push(wakeLeftMat, wakeRightMat, wakeCenterMat);
+
+    // Left & right angled V-wake arms extending backward (+Z)
+    for (const side of [-1, 1]) {
+      const armGeo = new THREE.PlaneGeometry(0.55, 7.5);
+      armGeo.rotateX(-Math.PI / 2);
+      const arm = new THREE.Mesh(armGeo, side < 0 ? wakeLeftMat : wakeRightMat);
+      arm.position.set(side * 1.45, 0, 3.6);
+      arm.rotation.y = side * 0.28;
+      this.boatWakeGroup.add(arm);
+    }
+    const propWashGeo = new THREE.PlaneGeometry(0.75, 5.8);
+    propWashGeo.rotateX(-Math.PI / 2);
+    const propWash = new THREE.Mesh(propWashGeo, wakeCenterMat);
+    propWash.position.set(0, 0.01, 2.9);
+    this.boatWakeGroup.add(propWash);
+
+    this.boatGroup.add(
+      lowerHull,
+      waterlineStripe,
+      deck,
+      cockpit,
+      bench,
+      windshield,
+      frameTop,
+      outboard,
+      bowLamp,
+      capTorso,
+      capHead,
+      this.boatWakeGroup
+    );
+  }
+}

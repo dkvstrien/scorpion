@@ -12,6 +12,8 @@ import {
 import { WeipertshausenDairyBarn } from './dairyBarn';
 import { BavarianCanopySystem } from './foliage';
 import { VillageGardensAndLife } from './villageLife';
+import { BavarianWildlife } from './wildlife';
+import { BavarianVignettes } from './vignettes';
 import {
   createAsphaltTexture,
   createBaroqueChurchTexture,
@@ -807,10 +809,21 @@ export interface CamObstacleBox {
   maxZ: number;
 }
 
+export interface BuildingObb {
+  x: number;
+  z: number;
+  hw: number;
+  hd: number;
+  cos: number;
+  sin: number;
+  boundR: number;
+}
+
 export class RealMuensingWorld {
   public objects: DynamicVillageObj[] = [];
   public destructibles: DestructibleStatic[] = [];
   public camBoxes: CamObstacleBox[] = [];
+  public buildingObbs: BuildingObb[] = [];
   public warmWindowMat: THREE.MeshStandardMaterial;
   public lampBulbMat: THREE.MeshStandardMaterial;
   public lampPointLights: THREE.PointLight[] = [];
@@ -823,6 +836,8 @@ export class RealMuensingWorld {
   public dairyBarn!: WeipertshausenDairyBarn;
   public canopy!: BavarianCanopySystem;
   public villageGardens!: VillageGardensAndLife;
+  public wildlife!: BavarianWildlife;
+  public vignettes!: BavarianVignettes;
   private currentNightAmount = 0;
 
   private sailboats: { group: THREE.Group; basePos: THREE.Vector3; phase: number; driftAmp: number }[] = [];
@@ -871,9 +886,11 @@ export class RealMuensingWorld {
     this.dairyBarn = new WeipertshausenDairyBarn(scene, world, groundMat, (minX, maxX, minY, maxY, minZ, maxZ) => {
       this.camBoxes.push({ minX, maxX, minY, maxY, minZ, maxZ });
     });
-    // Real Bavaria 20cm Aerial + OSM Chunked 3D/Impostor Forests (~14,700 trees + ~7,800 bushes) + Village Gardens!
+    // Real Bavaria 20cm Aerial + OSM Chunked 3D/Impostor Forests (~14,700 trees + ~7,800 bushes), Village Gardens, Wildlife & Vignettes!
     this.canopy = new BavarianCanopySystem(scene);
     this.villageGardens = new VillageGardensAndLife(scene);
+    this.wildlife = new BavarianWildlife(scene);
+    this.vignettes = new BavarianVignettes(scene);
     buildBavarianWorldDetails(scene);
     this.buildInteractivePropsAndCars();
     this.buildDestructibleTreesAndLamps();
@@ -916,6 +933,19 @@ export class RealMuensingWorld {
     body.position.set(x, y, z);
     if (rotY !== 0) body.quaternion.setFromEuler(0, rotY, 0);
     world.addBody(body);
+
+    // Record exact rotated OBBs for fast explorer vehicle collisions (zero AABB road-blocking!)
+    if (h >= 1.6) {
+      this.buildingObbs.push({
+        x,
+        z,
+        hw: w * 0.5,
+        hd: d * 0.5,
+        cos: Math.cos(rotY),
+        sin: Math.sin(rotY),
+        boundR: Math.hypot(w * 0.5, d * 0.5)
+      });
+    }
 
     // Record building/roof AABBs (>= 2.2 m tall) for fast chase-camera collision prevention
     if (h >= 2.2) {
@@ -1020,8 +1050,25 @@ export class RealMuensingWorld {
       scene.add(buildMergedRibbonMesh(streamLines, 0.14, streamMat));
     }
 
-    // Authentic German white-and-black roadside reflector posts (Leitpfosten) along main Landstraßen!
-    const postPositions: [number, number][] = [];
+    // Authentic German white-and-black roadside reflector posts (Leitpfosten) along open-country Landstraßen!
+    // Strictly cleared of village centers & side-street intersections so zero posts sit across junctions!
+    const postPositions: [number, number, number][] = [];
+    const nearAnyOtherRoad = (px: number, pz: number, skipRoad: unknown): boolean => {
+      for (const or of OSM_DATA.roads) {
+        if (or === skipRoad) continue;
+        const pts = or.pts;
+        for (let j = 0; j < pts.length - 1; j++) {
+          const [ax, az] = pts[j];
+          const [bx, bz] = pts[j + 1];
+          const dx = bx - ax;
+          const dz = bz - az;
+          const l2 = dx * dx + dz * dz;
+          const tt = l2 > 1e-4 ? Math.max(0, Math.min(1, ((px - ax) * dx + (pz - az) * dz) / l2)) : 0;
+          if (Math.hypot(px - (ax + dx * tt), pz - (az + dz * tt)) < 5.2) return true;
+        }
+      }
+      return false;
+    };
     for (const r of mainPaved) {
       for (let i = 0; i < r.pts.length - 1; i++) {
         const a = r.pts[i];
@@ -1031,13 +1078,28 @@ export class RealMuensingWorld {
         const steps = Math.max(1, Math.floor(dist / 36));
         const nx = -(b[1] - a[1]) / dist;
         const nz = (b[0] - a[0]) / dist;
+        const postRot = Math.atan2(nx, nz);
         for (let s = 1; s <= steps; s++) {
           const t = s / (steps + 1);
           const mx = a[0] + (b[0] - a[0]) * t;
           const mz = a[1] + (b[1] - a[1]) * t;
-          if (Math.hypot(mx - REAL_SPOTS.muensingChurch.x, mz - REAL_SPOTS.muensingChurch.z) < 65) continue;
-          postPositions.push([mx + nx * 5.4, mz + nz * 5.4]);
-          postPositions.push([mx - nx * 5.4, mz - nz * 5.4]);
+          if (
+            Math.hypot(mx - REAL_SPOTS.muensingChurch.x, mz - REAL_SPOTS.muensingChurch.z) < 85 ||
+            Math.hypot(mx - REAL_SPOTS.muensingAltwirt.x, mz - REAL_SPOTS.muensingAltwirt.z) < 95 ||
+            Math.hypot(mx - REAL_SPOTS.edeka.x, mz - REAL_SPOTS.edeka.z) < 85 ||
+            Math.hypot(mx - REAL_SPOTS.wimpasing.x, mz - REAL_SPOTS.wimpasing.z) < 75 ||
+            Math.hypot(mx - REAL_SPOTS.schlossAmmerland.x, mz - REAL_SPOTS.schlossAmmerland.z) < 85 ||
+            Math.hypot(mx - REAL_SPOTS.weipertshausen.x, mz - REAL_SPOTS.weipertshausen.z) < 80
+          ) {
+            continue;
+          }
+          for (const side of [1, -1]) {
+            const px = mx + nx * 5.6 * side;
+            const pz = mz + nz * 5.6 * side;
+            if (!nearAnyOtherRoad(px, pz, r)) {
+              postPositions.push([px, pz, postRot]);
+            }
+          }
         }
       }
     }
@@ -1049,10 +1111,10 @@ export class RealMuensingWorld {
       const lpInst = new THREE.InstancedMesh(lpGeo, lpMat, postPositions.length);
       const capInst = new THREE.InstancedMesh(lpCapGeo, lpCapMat, postPositions.length);
       const dummy = new THREE.Object3D();
-      postPositions.forEach(([px, pz], idx) => {
+      postPositions.forEach(([px, pz, rot], idx) => {
         const gy = getTerrainHeight(px, pz);
         dummy.position.set(px, gy + 0.46, pz);
-        dummy.rotation.set(0, 0, 0);
+        dummy.rotation.set(0, rot, 0);
         dummy.updateMatrix();
         lpInst.setMatrixAt(idx, dummy.matrix);
         dummy.position.set(px, gy + 0.72, pz);
@@ -1064,10 +1126,10 @@ export class RealMuensingWorld {
       scene.add(lpInst, capInst);
     }
 
-    // Authentic German Yellow Ortsschilder at Münsing, Wimpasing, Ammerland, Ried & Weipertshausen!
-    this.addTownSign(scene, 'Münsing', 'Lkr. Bad Tölz-Wolfratshausen', 1245, 998, -Math.PI / 2);
-    this.addTownSign(scene, 'Wimpasing', 'Gemeinde Münsing', -222, 854, Math.PI / 2);
-    this.addTownSign(scene, 'Ammerland', 'Starnberger See · 584m', -940, 745, Math.PI / 2);
+    // Authentic German Yellow Ortsschilder cleanly aligned on road verges (zero building overlaps!)
+    this.addTownSign(scene, 'Münsing', 'Lkr. Bad Tölz-Wolfratshausen', 1239.9, 950.5, -0.9);
+    this.addTownSign(scene, 'Wimpasing', 'Gemeinde Münsing', -215.5, 851.5, 1.1);
+    this.addTownSign(scene, 'Ammerland', 'Starnberger See · 584m', -984.5, 749.0, 0.17);
     this.addTownSign(scene, 'Ried', 'Lagerhaus · Gemeinde Münsing', -241, 368, 0.25);
     this.addTownSign(scene, 'Weipertshausen', 'Gemeinde Münsing', 504, -1140, 0.1);
   }
@@ -2628,11 +2690,11 @@ export class RealMuensingWorld {
       isPolizei?: boolean;
     }[] = [
       { name: 'Bayerische Polizei Car', color: 0xf4f6f8, x: REAL_SPOTS.muensingAltwirt.x - 24, z: REAL_SPOTS.muensingAltwirt.z - 16, rotY: 0.25, isPolizei: true },
-      { name: 'Deutsche Post Van', color: 0xf5c414, x: REAL_SPOTS.muensingAltwirt.x + 28, z: REAL_SPOTS.muensingAltwirt.z - 18, rotY: Math.PI / 2, isVan: true },
-      { name: 'Silver Bavarian Touring', color: 0xb6bec4, x: REAL_SPOTS.edeka.x - 10, z: REAL_SPOTS.edeka.z + 12, rotY: 0.1 },
-      { name: 'Red Compact', color: 0xc93126, x: sx + 14, z: sz + 18, rotY: 0.15 },
-      { name: 'Forest Green SUV', color: 0x2d5e3a, x: -275, z: 902, rotY: 0.1 },
-      { name: 'Blue Sedan', color: 0x244878, x: 491, z: -1206, rotY: 0.2 },
+      { name: 'Deutsche Post Van', color: 0xf5c414, x: 1480.0, z: 1024.0, rotY: 1.25, isVan: true },
+      { name: 'Silver Bavarian Touring', color: 0xb6bec4, x: 1589.5, z: 944.0, rotY: 0.1 },
+      { name: 'Red Compact', color: 0xc93126, x: -979.4, z: 720.0, rotY: 0.23 },
+      { name: 'Forest Green SUV', color: 0x2d5e3a, x: -273.5, z: 902.0, rotY: 0.08 },
+      { name: 'Blue Sedan', color: 0x244878, x: 488.5, z: -1206.0, rotY: 0.13 },
       // Parked right outside the west farm lane so you can test lifting a 1.4-ton vehicle!
       { name: 'Old Farm Pickup', color: 0x9c3d28, x: FARM_YARD_CENTER.x - 28, z: FARM_YARD_CENTER.z - 1, rotY: 1.45 }
     ];
@@ -2781,29 +2843,29 @@ export class RealMuensingWorld {
 
     const lampGlowTex = createLampGlowTexture();
     const lampSpots: [number, number, boolean][] = [
-      // Münsing village main street (Church -> Maibaum -> Zum Altwirt -> EDEKA)
+      // Münsing village main street — strictly road-verge aligned (zero lamps on asphalt or in buildings!)
       [REAL_SPOTS.muensingChurch.x - 36, REAL_SPOTS.muensingChurch.z + 20, true],
-      [REAL_SPOTS.muensingChurch.x - 14, REAL_SPOTS.muensingChurch.z + 18, true],
-      [REAL_SPOTS.muensingChurch.x + 16, REAL_SPOTS.muensingChurch.z + 22, true],
-      [REAL_SPOTS.muensingAltwirt.x - 16, REAL_SPOTS.muensingAltwirt.z - 16, true],
-      [REAL_SPOTS.muensingAltwirt.x + 14, REAL_SPOTS.muensingAltwirt.z - 18, true],
-      [REAL_SPOTS.muensingAltwirt.x + 42, REAL_SPOTS.muensingAltwirt.z - 22, false],
-      [REAL_SPOTS.edeka.x - 14, REAL_SPOTS.edeka.z + 14, false],
-      // Ammerland & Schloss Ammerland & Fischerei Sebald lakeside road (flanking Schloss sightline cleanly!)
+      [REAL_SPOTS.muensingChurch.x - 12.8, REAL_SPOTS.muensingChurch.z + 12.9, true],
+      [REAL_SPOTS.muensingChurch.x + 17.3, REAL_SPOTS.muensingChurch.z + 19.8, true],
+      [REAL_SPOTS.muensingAltwirt.x - 18.2, REAL_SPOTS.muensingAltwirt.z - 16.2, true],
+      [REAL_SPOTS.muensingAltwirt.x + 12.5, REAL_SPOTS.muensingAltwirt.z - 13.4, true],
+      [REAL_SPOTS.muensingAltwirt.x + 39.5, REAL_SPOTS.muensingAltwirt.z - 16.6, false],
+      [REAL_SPOTS.edeka.x - 14.9, REAL_SPOTS.edeka.z, false],
+      // Ammerland & Schloss Ammerland & Fischerei Sebald lakeside road
       [REAL_SPOTS.schlossAmmerland.x + 44, REAL_SPOTS.schlossAmmerland.z - 30, true],
-      [REAL_SPOTS.schlossAmmerland.x + 44, REAL_SPOTS.schlossAmmerland.z + 24, true],
-      [REAL_SPOTS.sebaldPier.x + 8, REAL_SPOTS.sebaldPier.z + 10, true],
+      [REAL_SPOTS.schlossAmmerland.x + 39.1, REAL_SPOTS.schlossAmmerland.z + 23.1, true],
+      [REAL_SPOTS.sebaldPier.x + 6.2, REAL_SPOTS.sebaldPier.z + 9.6, true],
       [REAL_SPOTS.sebaldPier.x + 12, REAL_SPOTS.sebaldPier.z - 26, false],
-      // Wimpasing & Home Farm village street
-      [FARM_YARD_CENTER.x + 24, FARM_YARD_CENTER.z - 11, true],
-      [-282, 910, true],
-      [-286, 944, false],
-      [REAL_SPOTS.wimpasing.x + 60, REAL_SPOTS.wimpasing.z - 5, false],
+      // Wimpasing & Home Farm village street (clearing masonry gate pillars & Sterzenweg T-junction!)
+      [FARM_YARD_CENTER.x + 31, FARM_YARD_CENTER.z - 10.5, true],
+      [-283.5, 910, true],
+      [-285.0, 944.0, false],
+      [REAL_SPOTS.wimpasing.x + 64.9, REAL_SPOTS.wimpasing.z - 4.9, false],
       // Weipertshausen hamlet
       [489, -1178, true],
       [489, -1210, false],
       // Ried
-      [REAL_SPOTS.ried.x + 12, REAL_SPOTS.ried.z + 8, false]
+      [REAL_SPOTS.ried.x + 9.6, REAL_SPOTS.ried.z + 8.7, false]
     ];
     for (const [lx, lz, hasRealLight] of lampSpots) {
       const ly = getTerrainHeight(lx, lz);
@@ -3068,6 +3130,8 @@ export class RealMuensingWorld {
     }
     this.dairyBarn.update(dt, this.currentNightAmount);
     this.canopy.update(tractorPos.x, tractorPos.z);
+    this.wildlife.update(dt, elapsed, tractorPos);
+    this.vignettes.update(dt, elapsed, tractorPos, this.currentNightAmount);
 
     for (const d of this.destructibles) {
       if (d.toppled) continue;

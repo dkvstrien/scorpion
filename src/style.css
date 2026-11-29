@@ -900,6 +900,18 @@ kbd {
   color: #eaffba;
 }
 
+.veh-btn {
+  font-size: 0.72rem !important;
+  padding: 4px 8px !important;
+}
+
+.veh-btn.active {
+  background: rgba(159, 211, 46, 0.32) !important;
+  border-color: var(--claas-green) !important;
+  color: #f4ffd6 !important;
+  font-weight: 700;
+}
+
 .mini-controls-hint {
   font-size: 0.7rem;
   color: #b7c8b8;

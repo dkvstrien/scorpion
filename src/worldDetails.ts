@@ -123,6 +123,51 @@ function makeHaltestelleTexture(): THREE.CanvasTexture {
   return tex;
 }
 
+function makeTimetableTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 160;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#f5f2e8';
+  ctx.fillRect(0, 0, 128, 160);
+  // Green Bavarian regional transit header bar
+  ctx.fillStyle = '#1b6d33';
+  ctx.fillRect(0, 0, 128, 28);
+  ctx.fillStyle = '#f2c41a';
+  ctx.fillRect(8, 6, 18, 16);
+  ctx.fillStyle = '#1b6d33';
+  ctx.font = 'bold 12px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('H', 17, 14);
+  ctx.fillStyle = '#ffffff';
+  ctx.font = 'bold 13px sans-serif';
+  ctx.textAlign = 'left';
+  ctx.fillText('FAHRPLAN', 34, 15);
+  // Route badge & schedule grid
+  ctx.fillStyle = '#255c8a';
+  ctx.fillRect(8, 36, 36, 16);
+  ctx.fillStyle = '#ffffff';
+  ctx.font = 'bold 11px sans-serif';
+  ctx.fillText('372', 14, 44);
+  ctx.fillStyle = '#2b3034';
+  ctx.fillText('Starnberg', 50, 44);
+  ctx.strokeStyle = '#c8c2b4';
+  ctx.lineWidth = 1;
+  for (let y = 60; y <= 144; y += 14) {
+    ctx.beginPath();
+    ctx.moveTo(8, y);
+    ctx.lineTo(120, y);
+    ctx.stroke();
+    ctx.fillStyle = y % 28 === 4 ? '#353a3e' : '#555b60';
+    ctx.fillRect(10, y + 4, 24, 6);
+    ctx.fillRect(42, y + 4, 68, 5);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
 /**
  * Populates Priority A3 open-country & village density across the entire 3.8 km x 2.9 km 1:1 Bavarian map:
  * - Wooden power / telephone poles with sagging catenary wires along Münsinger Straße & Weipertshausener Straße
@@ -162,13 +207,18 @@ export function buildBavarianWorldDetails(scene: THREE.Scene): void {
   const distToPavedRoad = (px: number, pz: number): number => distToSegs(pavedSegs, px, pz);
   const distToTrack = (px: number, pz: number): number => distToSegs(trackSegs, px, pz);
   const isNearDemoSite = (px: number, pz: number, r = 38): boolean => Math.hypot(px - 165, pz - 620) < r;
-  const isClearFieldSpot = (px: number, pz: number, roadPad = 10.5, trackPad = 5.5): boolean => {
+  const isClearFieldSpot = (px: number, pz: number, minPaved = 10.5, minTrack = 5.5): boolean => {
     if (px < getShorelineX(pz) + 12) return false;
     if (getTerrainHeight(px, pz) < WATER_LEVEL + 1.0) return false;
     if (Math.abs(px - FARM_YARD_CENTER.x) < 38 && Math.abs(pz - FARM_YARD_CENTER.z) < 36) return false;
+    if (Math.abs(px - 585) < 64 && Math.abs(pz - -742) < 58) return false; // Weipertshausen Dairy Barn + East Workshop + yard
+    if (Math.hypot(px + 262, pz - 399) < 34) return false; // Ried Co-op
+    if (Math.hypot(px - 1582, pz - 908) < 34) return false; // EDEKA
+    if (Math.hypot(px - 485, pz + 1205) < 75) return false; // Weipertshausen center
+    if (Math.hypot(px + 1050, pz - 848) < 55) return false; // Schloss Ammerland
     if (isNearDemoSite(px, pz, 38)) return false;
-    if (distToPavedRoad(px, pz) < roadPad) return false;
-    if (distToTrack(px, pz) < trackPad) return false;
+    if (distToPavedRoad(px, pz) < minPaved) return false;
+    if (distToTrack(px, pz) < minTrack) return false;
     return true;
   };
 
@@ -319,16 +369,21 @@ export function buildBavarianWorldDetails(scene: THREE.Scene): void {
         const side = isTrack ? ((Math.floor(i / 2) % 2 === 0) ? 1 : -1) : ((i + s) % 2 === 0 ? 1 : -1);
         const fx = mx + nx * side * fenceOff;
         const fz = mz + nz * side * fenceOff;
-        if (fx < getShorelineX(fz) + 12) continue;
-        if (getTerrainHeight(fx, fz) < WATER_LEVEL + 0.8) continue;
-        if (isTrack && distToPavedRoad(fx, fz) < 9.5) continue;
 
         if ((i + s) % 3 !== 0) {
-          fenceSegs.push({ x: fx, z: fz, rot: ang });
+          const endDx = Math.sin(ang) * 6.5;
+          const endDz = Math.cos(ang) * 6.5;
+          if (
+            isClearFieldSpot(fx, fz, 8.6, 5.4) &&
+            isClearFieldSpot(fx + endDx, fz + endDz, 6.8, 4.4) &&
+            isClearFieldSpot(fx - endDx, fz - endDz, 6.8, 4.4)
+          ) {
+            fenceSegs.push({ x: fx, z: fz, rot: ang });
+          }
         } else {
           const bx = mx - nx * side * (isTrack ? 6.0 : 8.4);
           const bz = mz - nz * side * (isTrack ? 6.0 : 8.4);
-          if (distToPavedRoad(bx, bz) >= 7.5 && !isNearDemoSite(bx, bz, 36)) {
+          if (isClearFieldSpot(bx, bz, 7.5, 4.5)) {
             bushes.push({
               x: bx,
               z: bz,
@@ -342,13 +397,7 @@ export function buildBavarianWorldDetails(scene: THREE.Scene): void {
         if (isTrack && (i * 5 + s) % 4 === 1) {
           const tx = mx - nx * side * (7.2 + ((i + s) % 3) * 1.4);
           const tz = mz - nz * side * (7.2 + ((i + s) % 3) * 1.4);
-          if (
-            tx > getShorelineX(tz) + 16 &&
-            getTerrainHeight(tx, tz) >= WATER_LEVEL + 1.0 &&
-            distToPavedRoad(tx, tz) >= 10.0 &&
-            distToTrack(tx, tz) >= 5.2 &&
-            !isNearDemoSite(tx, tz, 40)
-          ) {
+          if (tx > getShorelineX(tz) + 16 && isClearFieldSpot(tx, tz, 10.0, 5.2) && !isNearDemoSite(tx, tz, 40)) {
             fieldTreeSpots.push({
               x: tx,
               z: tz,
@@ -371,7 +420,7 @@ export function buildBavarianWorldDetails(scene: THREE.Scene): void {
     [825, 995, 955, 1002],
     [665, 1055, 835, 1068],
     [875, 1075, 1055, 1065],
-    [1080, 1050, 1215, 1020],
+    [1080, 1050, 1200, 1025],
     [780, 815, 785, 910],
     [1010, 800, 1020, 905],
     // Old Farmstead surrounding pastures (cleanly outside 38 m demolition radius)
@@ -385,12 +434,20 @@ export function buildBavarianWorldDetails(scene: THREE.Scene): void {
   for (const [x1, z1, x2, z2] of extraFenceLines) {
     const len = Math.hypot(x2 - x1, z2 - z1);
     const ang = Math.atan2(x2 - x1, z2 - z1);
+    const endDx = Math.sin(ang) * 6.5;
+    const endDz = Math.cos(ang) * 6.5;
     const steps = Math.max(2, Math.floor(len / 13.5));
     for (let s = 0; s < steps; s++) {
       const t = (s + 0.5) / steps;
       const fx = x1 + (x2 - x1) * t;
       const fz = z1 + (z2 - z1) * t;
-      if (!isClearFieldSpot(fx, fz, 10.0, 4.5)) continue;
+      if (
+        !isClearFieldSpot(fx, fz, 10.0, 4.5) ||
+        !isClearFieldSpot(fx + endDx, fz + endDz, 6.8, 4.4) ||
+        !isClearFieldSpot(fx - endDx, fz - endDz, 6.8, 4.4)
+      ) {
+        continue;
+      }
       fenceSegs.push({ x: fx, z: fz, rot: ang });
     }
   }
@@ -399,9 +456,7 @@ export function buildBavarianWorldDetails(scene: THREE.Scene): void {
   for (let i = 0; i < 240; i++) {
     const bx = -960 + ((i * 317) % 2680);
     const bz = -1240 + ((i * 541) % 2480);
-    if (bx < getShorelineX(bz) + 12) continue;
-    if (Math.abs(bx - FARM_YARD_CENTER.x) < 34 && Math.abs(bz - FARM_YARD_CENTER.z) < 32) continue;
-    if (bx > -330 && bx < -274 && Math.abs(bz - 922) < 9) continue;
+    if (!isClearFieldSpot(bx, bz, 8.0, 4.5)) continue;
     bushes.push({
       x: bx,
       z: bz,
@@ -487,7 +542,7 @@ export function buildBavarianWorldDetails(scene: THREE.Scene): void {
     [795, 1055, -0.5],
     [1090, 1045, 0.3],
     // Old Farmstead surrounding track junctions
-    [108, 548, 0.6],
+    [113, 550, 0.6],
     [248, 648, -0.45],
     [195, 745, 0.25],
     [340, 555, -0.2],
@@ -520,40 +575,179 @@ export function buildBavarianWorldDetails(scene: THREE.Scene): void {
     scene.add(g);
   }
 
-  // German Bus Stops (Bushaltestelle) in Münsing, Wimpasing & Ammerland!
+  // Bavarian Timber-Framed Bus Shelters (Bushaltestelle) in Münsing, Ammerland, Wimpasing & Weipertshausen!
   const busStops: [number, number, number][] = [
-    [1424, 1044, -0.4], // Münsing Zum Altwirt street
-    [1362, 1008, 0.1], // Münsing Am Kirchberg
-    [-970, 718, Math.PI / 2], // Ammerland Seestraße
-    [-218, 840, 0.4] // Wimpasing
+    [1430.2, 1044.5, 1.48], // Münsing Zum Altwirt — facing East onto Holzhausener Str.
+    [1361.5, 1009.5, 2.92], // Münsing Am Kirchberg — facing North onto Weipertshausener Str.
+    [-978.8, 716.0, -1.34], // Ammerland Seestraße — facing West onto Nördliche Seestraße
+    [-215.7, 835.2, -0.45], // Wimpasing — facing SSE onto Sterzenweg
+    [488.2, -1168.0, 1.45] // Weipertshausen — west verge facing East onto Weipertshausen street
   ];
+  const shelterCobbleMat = new THREE.MeshStandardMaterial({ color: 0x7c7870, roughness: 0.94 });
+  const shelterTimberMat = new THREE.MeshStandardMaterial({ color: 0x764c29, roughness: 0.88 });
+  const shelterPlasterMat = new THREE.MeshStandardMaterial({ color: 0xf1eadb, roughness: 0.9 });
+  const timetableMat = new THREE.MeshStandardMaterial({ map: makeTimetableTexture(), roughness: 0.45 });
+  const hRoutePlateMat = new THREE.MeshStandardMaterial({ color: 0x1b6d33, roughness: 0.48 });
+  const hSignMats = [postYellow, postYellow, postYellow, postYellow, hSignMat, hSignMat];
+
+  const shelterBaseGeo = new THREE.BoxGeometry(3.85, 0.18, 2.05);
+  const shelterPostGeo = new THREE.BoxGeometry(0.14, 2.34, 0.14);
+  const shelterMullionGeo = new THREE.BoxGeometry(0.10, 2.34, 0.10);
+  const shelterBeamXGeo = new THREE.BoxGeometry(3.72, 0.14, 0.14);
+  const shelterBeamZGeo = new THREE.BoxGeometry(0.14, 0.14, 1.64);
+  const shelterBraceGeo = new THREE.BoxGeometry(0.10, 0.56, 0.10);
+  const shelterBackBaseGeo = new THREE.BoxGeometry(3.38, 0.64, 0.10);
+  const shelterBackSillGeo = new THREE.BoxGeometry(3.44, 0.08, 0.14);
+  const shelterSideBaseGeo = new THREE.BoxGeometry(0.10, 0.64, 1.42);
+  const shelterSideSillGeo = new THREE.BoxGeometry(0.14, 0.08, 1.46);
+  const shelterBackGlassGeo = new THREE.BoxGeometry(3.34, 1.48, 0.05);
+  const shelterSideGlassGeo = new THREE.BoxGeometry(0.05, 1.48, 1.38);
+  const shelterRoofSlopeGeo = new THREE.BoxGeometry(4.40, 0.12, 1.36);
+  const shelterRidgeGeo = new THREE.BoxGeometry(4.46, 0.12, 0.18);
+  const gableShape = new THREE.Shape();
+  gableShape.moveTo(-0.82, 0);
+  gableShape.lineTo(0.82, 0);
+  gableShape.lineTo(0, 0.40);
+  gableShape.closePath();
+  const shelterGableGeo = new THREE.ExtrudeGeometry(gableShape, { depth: 0.12, bevelEnabled: false });
+  shelterGableGeo.translate(0, 0, -0.06);
+  shelterGableGeo.rotateY(Math.PI / 2);
+  const shelterSeatGeo = new THREE.BoxGeometry(2.65, 0.08, 0.42);
+  const shelterBackrestGeo = new THREE.BoxGeometry(2.65, 0.30, 0.07);
+  const shelterBenchLegGeo = new THREE.BoxGeometry(0.08, 0.46, 0.36);
+  const shelterBenchArmGeo = new THREE.BoxGeometry(0.06, 0.48, 0.06);
+  const shelterBoardFrameGeo = new THREE.BoxGeometry(0.58, 0.72, 0.06);
+  const shelterBoardFaceGeo = new THREE.PlaneGeometry(0.50, 0.64);
+  const shelterPoleGeo = new THREE.CylinderGeometry(0.048, 0.054, 2.95, 8);
+  const shelterHSignGeo = new THREE.BoxGeometry(0.56, 0.56, 0.06);
+  const shelterRoutePlateGeo = new THREE.BoxGeometry(0.46, 0.20, 0.04);
+  const roofPitchAngle = Math.atan(0.48);
+
   for (const [bx, bz, rot] of busStops) {
     const gy = getTerrainHeight(bx, bz);
     const g = new THREE.Group();
-    const back = new THREE.Mesh(new THREE.BoxGeometry(3.6, 2.3, 0.12), glassMat);
-    back.position.set(0, 1.25, -0.75);
-    g.add(back);
-    const roof = new THREE.Mesh(new THREE.BoxGeometry(4.0, 0.14, 1.9), metalGrey);
-    roof.position.set(0, 2.48, 0);
-    roof.castShadow = true;
-    g.add(roof);
-    for (const sx of [-1.7, 1.7]) {
-      const colMesh = new THREE.Mesh(new THREE.BoxGeometry(0.12, 2.45, 0.12), metalGrey);
-      colMesh.position.set(sx, 1.22, -0.75);
-      g.add(colMesh);
-    }
-    const seat = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.1, 0.42), benchWood);
-    seat.position.set(0, 0.52, -0.42);
-    g.add(seat);
-    // Yellow-green German 'H' Haltestelle sign on pole
-    const hPole = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 2.9, 6), metalGrey);
-    hPole.position.set(2.3, 1.45, 0.3);
-    g.add(hPole);
-    const hSign = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.58, 0.06), hSignMat);
-    hSign.position.set(2.3, 2.75, 0.3);
-    g.add(hSign);
 
-    g.position.set(bx, gy, bz);
+    const plinth = new THREE.Mesh(shelterBaseGeo, shelterCobbleMat);
+    plinth.position.set(0, 0.03, -0.02);
+    plinth.receiveShadow = true;
+    g.add(plinth);
+
+    // Warm Bavarian timber corner posts & center back mullion
+    for (const [px, pz] of [
+      [-1.72, -0.78],
+      [1.72, -0.78],
+      [-1.72, 0.72],
+      [1.72, 0.72]
+    ]) {
+      const post = new THREE.Mesh(shelterPostGeo, shelterTimberMat);
+      post.position.set(px, 1.25, pz);
+      post.castShadow = true;
+      g.add(post);
+    }
+    const centerMullion = new THREE.Mesh(shelterMullionGeo, shelterTimberMat);
+    centerMullion.position.set(0, 1.25, -0.78);
+    g.add(centerMullion);
+
+    // Eaves wall plates, tie beams & front timber knee braces
+    const frontBeam = new THREE.Mesh(shelterBeamXGeo, shelterTimberMat);
+    frontBeam.position.set(0, 2.38, 0.72);
+    g.add(frontBeam);
+    const backBeam = new THREE.Mesh(shelterBeamXGeo, shelterTimberMat);
+    backBeam.position.set(0, 2.38, -0.78);
+    g.add(backBeam);
+    for (const sx of [-1.72, 1.72]) {
+      const tie = new THREE.Mesh(shelterBeamZGeo, shelterTimberMat);
+      tie.position.set(sx, 2.38, -0.03);
+      g.add(tie);
+      const gable = new THREE.Mesh(shelterGableGeo, shelterPlasterMat);
+      gable.position.set(sx, 2.44, -0.03);
+      g.add(gable);
+    }
+    for (const [kx, krot] of [
+      [-1.50, -Math.PI / 4],
+      [1.50, Math.PI / 4]
+    ]) {
+      const brace = new THREE.Mesh(shelterBraceGeo, shelterTimberMat);
+      brace.position.set(kx, 2.16, 0.72);
+      brace.rotation.z = krot;
+      g.add(brace);
+    }
+
+    // Cream plaster wainscot, timber sill & glass back + left side windbreak panel
+    const backBase = new THREE.Mesh(shelterBackBaseGeo, shelterPlasterMat);
+    backBase.position.set(0, 0.44, -0.78);
+    g.add(backBase);
+    const backSill = new THREE.Mesh(shelterBackSillGeo, shelterTimberMat);
+    backSill.position.set(0, 0.78, -0.78);
+    g.add(backSill);
+    const backGlass = new THREE.Mesh(shelterBackGlassGeo, glassMat);
+    backGlass.position.set(0, 1.56, -0.78);
+    g.add(backGlass);
+
+    const sideBase = new THREE.Mesh(shelterSideBaseGeo, shelterPlasterMat);
+    sideBase.position.set(-1.72, 0.44, -0.03);
+    g.add(sideBase);
+    const sideSill = new THREE.Mesh(shelterSideSillGeo, shelterTimberMat);
+    sideSill.position.set(-1.72, 0.78, -0.03);
+    g.add(sideSill);
+    const sideGlass = new THREE.Mesh(shelterSideGlassGeo, glassMat);
+    sideGlass.position.set(-1.72, 1.56, -0.03);
+    g.add(sideGlass);
+
+    // Pitched terracotta-red tiled overhanging roof + ridge cap
+    const roofBack = new THREE.Mesh(shelterRoofSlopeGeo, tileRed);
+    roofBack.position.set(0, 2.62, -0.64);
+    roofBack.rotation.x = -roofPitchAngle;
+    roofBack.castShadow = true;
+    g.add(roofBack);
+    const roofFront = new THREE.Mesh(shelterRoofSlopeGeo, tileRed);
+    roofFront.position.set(0, 2.62, 0.58);
+    roofFront.rotation.x = roofPitchAngle;
+    roofFront.castShadow = true;
+    g.add(roofFront);
+    const ridge = new THREE.Mesh(shelterRidgeGeo, tileRed);
+    ridge.position.set(0, 2.93, -0.03);
+    ridge.castShadow = true;
+    g.add(ridge);
+
+    // Wooden bench with backrest
+    const seat = new THREE.Mesh(shelterSeatGeo, benchWood);
+    seat.position.set(-0.2, 0.52, -0.46);
+    g.add(seat);
+    const backrest = new THREE.Mesh(shelterBackrestGeo, benchWood);
+    backrest.position.set(-0.2, 0.84, -0.64);
+    backrest.rotation.x = -0.08;
+    g.add(backrest);
+    for (const lx of [-1.35, -0.2, 0.95]) {
+      const leg = new THREE.Mesh(shelterBenchLegGeo, shelterTimberMat);
+      leg.position.set(lx, 0.29, -0.48);
+      g.add(leg);
+      const arm = new THREE.Mesh(shelterBenchArmGeo, shelterTimberMat);
+      arm.position.set(lx, 0.72, -0.64);
+      g.add(arm);
+    }
+
+    // Mounted timetable display board inside on back wall
+    const boardFrame = new THREE.Mesh(shelterBoardFrameGeo, metalGrey);
+    boardFrame.position.set(1.32, 1.48, -0.71);
+    g.add(boardFrame);
+    const boardFace = new THREE.Mesh(shelterBoardFaceGeo, timetableMat);
+    boardFace.position.set(1.32, 1.48, -0.678);
+    g.add(boardFace);
+
+    // Crisp yellow-green German 'H' Haltestelle sign pole on curb corner
+    const hPole = new THREE.Mesh(shelterPoleGeo, metalGrey);
+    hPole.position.set(2.25, 1.45, 0.75);
+    hPole.castShadow = true;
+    g.add(hPole);
+    const hSign = new THREE.Mesh(shelterHSignGeo, hSignMats);
+    hSign.position.set(2.25, 2.74, 0.75);
+    g.add(hSign);
+    const routePlate = new THREE.Mesh(shelterRoutePlateGeo, hRoutePlateMat);
+    routePlate.position.set(2.25, 2.26, 0.75);
+    g.add(routePlate);
+
+    g.position.set(bx, gy - 0.02, bz);
     g.rotation.y = rot;
     scene.add(g);
   }
@@ -565,11 +759,11 @@ export function buildBavarianWorldDetails(scene: THREE.Scene): void {
   const postBaseMat = new THREE.MeshStandardMaterial({ color: 0x7c7c76, roughness: 0.92 });
   const postboxMats = [postYellow, postYellow, postYellow, postYellow, postFrontMat, postFrontMat];
   const postboxSpots: [number, number, number][] = [
-    [1364, 994, 0.15],
+    [1364, 997.2, 0.22],
     [1444, 1028, -0.35],
-    [-976, 708, Math.PI / 2],
-    [-281, 918, -Math.PI / 2],
-    [486, -1198, 0.2]
+    [-976, 708, -1.34],
+    [-282.8, 918.0, Math.PI / 2],
+    [489.5, -1198.0, 1.44]
   ];
   for (const [px, pz, rot] of postboxSpots) {
     const gy = getTerrainHeight(px, pz);
@@ -604,9 +798,9 @@ export function buildBavarianWorldDetails(scene: THREE.Scene): void {
   const neighborFarms: [number, number][] = [
     [-175, 815],
     [REAL_SPOTS.ried.x + 22, REAL_SPOTS.ried.z + 18],
-    [474, -1202], // Weipertshausen farmyard right beside the road!
-    [1220, 975], // Münsing west farmyard edge
-    [-955, 765] // Ammerland lakeside farmyard
+    [484, -1158], // Weipertshausen farmyard right beside the road!
+    [1185, 965], // Münsing west farmyard edge
+    [-885, 815] // Ammerland lakeside farmyard
   ];
 
   const hayMat = new THREE.MeshStandardMaterial({ color: 0xd6b14e, roughness: 0.94 });
@@ -715,8 +909,8 @@ export function buildBavarianWorldDetails(scene: THREE.Scene): void {
     [475, -1165, 1.08],
     [515, -1205, 0.92],
     [1255, 978, 1.02],
-    [1268, 965, 0.9],
-    [-938, 745, 0.96],
+    [1273, 953, 0.9],
+    [-930, 746, 0.96],
     [-932, 762, 1.05],
     [438, 945, 0.95],
     [495, 922, 1.0]
@@ -951,7 +1145,7 @@ export function buildBavarianWorldDetails(scene: THREE.Scene): void {
     [615, 740, 865, 755],
     [890, 725, 1145, 750],
     [640, 1085, 915, 1098],
-    [955, 1095, 1215, 1068],
+    [955, 1095, 1202, 1070],
     [795, 625, 808, 855],
     [1055, 685, 1068, 895],
     // Old Farmstead surrounding field boundaries (cleanly outside 38 m demo radius)

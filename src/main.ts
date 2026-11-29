@@ -15,6 +15,7 @@ import {
   VaripowerGear
 } from './tractor';
 import { RealMuensingWorld } from './realWorld';
+import { ExplorerVehicleManager, VehicleMode } from './vehicles';
 import { DEMO_SITE_CENTER, DestructionManager } from './destruction';
 import { TireTrackSystem } from './tracks';
 import { MiniMapMarker, MuensingMiniMap } from './minimap';
@@ -194,6 +195,7 @@ class ScorpionGame {
   private tracks: TireTrackSystem;
   private farm: FarmEnvironment;
   private realWorld: RealMuensingWorld;
+  private vehicles: ExplorerVehicleManager;
   private destruction: DestructionManager;
   private propMgr: PropManager;
   private tractor: ClaasScorpion;
@@ -399,6 +401,8 @@ class ScorpionGame {
         this.showToast(`SPLASH! ${label} fell into Starnberger See!`);
       }
     });
+    this.vehicles = new ExplorerVehicleManager(this.scene);
+    this.vehicles.setBuildingObstacles(this.realWorld.buildingObbs);
 
     let lastBreakToastAt = 0;
     this.destruction = new DestructionManager(this.scene, this.world, propMat, {
@@ -516,8 +520,10 @@ class ScorpionGame {
     this.minimap = new MuensingMiniMap(document.getElementById('minimap-canvas') as HTMLCanvasElement);
 
     // Apply 4-wheel suspension, traction & dynamic boom tipping forces on EVERY fixed Cannon substep!
+    const parkedInput: TractorInput = { throttle: 0, steer: 0, boomLift: 0, boomExtend: 0, headTilt: 0, boost: false, creep: false, actionHeld: false };
     this.world.addEventListener('preStep', () => {
-      this.tractor.applyVehiclePhysicsForces(1 / 60, this.latestInput);
+      const tInput = this.vehicles.mode === 'scorpion' ? this.latestInput : parkedInput;
+      this.tractor.applyVehiclePhysicsForces(1 / 60, tInput);
     });
 
     this.hintsOn = this.settings.hints;
@@ -1079,6 +1085,7 @@ class ScorpionGame {
       );
     }
     this.realWorld.setNightMode(cfg.nightAmt);
+    this.vehicles.setNightMode(cfg.nightAmt);
     this.setWorkLights(cfg.autoLights);
     this.btnTime.textContent = cfg.label;
   }
@@ -1307,15 +1314,36 @@ class ScorpionGame {
       this.showToast(`Varipower Gear: ${VARIPOWER_GEARS[g].label} km/h`);
     });
 
-    // Real-World OSM GPS Fast Travel buttons (all placed cleanly on wide paved OSM roads with scenic framing!)
+    // Real-World OSM GPS Fast Travel buttons (moves whichever vehicle/mode you're currently using!)
     const fastTravel = (x: number, z: number, heading: number, toast: string, camYaw = 0.18) => {
-      this.tractor.teleportTo(x, z, heading);
+      if (this.vehicles.mode === 'boat') {
+        this.switchVehicleMode('unimog', false);
+      }
+      if (this.vehicles.mode === 'scorpion') {
+        this.tractor.teleportTo(x, z, heading);
+      } else {
+        this.vehicles.teleportActive(x, z, heading);
+      }
       this.camYawOffset = camYaw;
       this.snapCameraToTractor();
       const locName = this.getCurrentLocationName();
       this.locationReadout.textContent = locName;
       this.showToast(toast);
     };
+
+    // Instant Vehicle / Exploration Mode Switcher buttons [1-5]
+    const vehBtnMap: Record<VehicleMode, string> = {
+      scorpion: 'btn-veh-scorpion',
+      unimog: 'btn-veh-unimog',
+      bike: 'btn-veh-bike',
+      foot: 'btn-veh-foot',
+      boat: 'btn-veh-boat'
+    };
+    (Object.keys(vehBtnMap) as VehicleMode[]).forEach((m) => {
+      document.getElementById(vehBtnMap[m])?.addEventListener('click', () => {
+        this.switchVehicleMode(m, true);
+      });
+    });
     document.getElementById('btn-tp-farm')!.addEventListener('click', () => {
       fastTravel(FARM_SPAWN.x, FARM_SPAWN.z, FARM_SPAWN.heading, 'Home Farm');
     });
@@ -1399,10 +1427,27 @@ class ScorpionGame {
         this.cycleTimeOfDay();
       } else if (e.code === kb.lights) {
         this.setWorkLights(!this.tractor.workLightsOn);
+      } else if (e.code === 'Digit1') {
+        this.switchVehicleMode('scorpion', true);
+      } else if (e.code === 'Digit2') {
+        this.switchVehicleMode('unimog', true);
+      } else if (e.code === 'Digit3') {
+        this.switchVehicleMode('bike', true);
+      } else if (e.code === 'Digit4') {
+        this.switchVehicleMode('foot', true);
+      } else if (e.code === 'Digit5') {
+        this.switchVehicleMode('boat', true);
       } else if (e.code === kb.horn) {
-        this.audio.playHorn();
-        const scared = this.realWorld.scarePedestriansNear(this.tractor.position, 24);
-        this.showToast(scared > 0 ? `Horn startled ${scared} villager(s).` : 'Horn');
+        const activePos = this.vehicles.getActivePosition(this.tractor.position);
+        if (this.vehicles.mode === 'bike') {
+          this.audio.playBikeBell();
+          const scared = this.realWorld.scarePedestriansNear(activePos, 16);
+          this.showToast(scared > 0 ? `Ring-ring! ${scared} villager(s) waved.` : 'Ring-ring!');
+        } else {
+          this.audio.playHorn();
+          const scared = this.realWorld.scarePedestriansNear(activePos, 24);
+          this.showToast(scared > 0 ? `Horn startled ${scared} villager(s).` : 'Horn');
+        }
       } else if (e.code === kb.gear) {
         const g = this.tractor.cycleGear();
         this.showToast(`Gear: ${VARIPOWER_GEARS[g].label} km/h`);
@@ -1694,7 +1739,10 @@ class ScorpionGame {
   }
 
   private getCurrentLocationName(): string {
-    const { x, z } = this.tractor.position;
+    const pos = this.vehicles.getActivePosition(this.tractor.position);
+    const { x, z } = pos;
+    if (this.vehicles.mode === 'boat' || x < getShorelineX(z) - 4) return 'Starnberger See';
+    if (Math.hypot(x - DAIRY_BARN_CENTER.x, z - DAIRY_BARN_CENTER.z) < 75) return 'Dairy Barn';
     if (Math.hypot(x - DEMO_SITE_CENTER.x, z - DEMO_SITE_CENTER.z) < 95) return 'Old Farmstead';
     if (
       Math.hypot(x - REAL_SPOTS.sebaldPier.x, z - REAL_SPOTS.sebaldPier.z) < 100 ||
@@ -2121,17 +2169,64 @@ class ScorpionGame {
     }
   }
 
+  private switchVehicleMode(next: VehicleMode, showFeedback = true): void {
+    const res = this.vehicles.switchMode(next, this.tractor.position, this.tractor.heading);
+    const tel = this.vehicles.getTelemetry(this.tractor.position, this.tractor.heading, this.tractor.speed);
+    this.camDist = tel.camDist;
+    this.camPitch = tel.camPitchDefault;
+    this.camYawOffset = 0.14;
+    if (this.cameraMode === 'boom' && next !== 'scorpion') {
+      this.cameraMode = 'chase';
+      this.btnCamera.textContent = 'Cam: Chase';
+    }
+    const vehBtnMap: Record<VehicleMode, string> = {
+      scorpion: 'btn-veh-scorpion',
+      unimog: 'btn-veh-unimog',
+      bike: 'btn-veh-bike',
+      foot: 'btn-veh-foot',
+      boat: 'btn-veh-boat'
+    };
+    (Object.keys(vehBtnMap) as VehicleMode[]).forEach((m) => {
+      document.getElementById(vehBtnMap[m])?.classList.toggle('active', m === next);
+    });
+    const isScorpion = next === 'scorpion';
+    document.querySelector('.tele-grid')?.classList.toggle('hidden', !isScorpion);
+    this.steerBadge.classList.toggle('hidden', !isScorpion);
+    this.wheelsBadge.classList.toggle('hidden', !isScorpion);
+    this.tipHorizonEl.classList.toggle('hidden', !isScorpion);
+    document.getElementById('btn-hitch-action')?.classList.toggle('hidden', !isScorpion);
+    if (isScorpion) {
+      this.updateToolReadout();
+    } else if (next === 'unimog') {
+      this.activeToolName.textContent = 'Unimog 406 · [Shift] 82 km/h · [H] Horn';
+    } else if (next === 'bike') {
+      this.activeToolName.textContent = 'Touring Bike · [Shift] Sprint · [H] Bell';
+    } else if (next === 'foot') {
+      this.activeToolName.textContent = 'On Foot · [Shift] Jog · [Space] Jump';
+    } else if (next === 'boat') {
+      this.activeToolName.textContent = 'Lake Boat · [Shift] Full Throttle';
+    }
+    this.snapCameraToTractor();
+    if (showFeedback) this.showToast(res.toast);
+  }
+
   private updateHUD(dt: number): void {
-    // Speedometer (exact metric m/s -> km/h), Real Altitude (m ü. NN), Varipower Gear & Live Traffic-Light Tip-O-Meter!
-    const kmh = Math.round(Math.abs(this.tractor.speed) * 3.6);
-    const elevM = Math.round(getRealElevationMeters(this.tractor.position.x, this.tractor.position.z));
+    const tel = this.vehicles.getTelemetry(this.tractor.position, this.tractor.heading, this.tractor.speed);
+    const kmh = Math.round(Math.abs(tel.speedMs) * 3.6);
+    const elevM = Math.round(getRealElevationMeters(tel.pos.x, tel.pos.z));
     this.speedEl.textContent = String(kmh);
     this.elevEl.textContent = String(elevM);
 
-    const activeGear = this.tractor.getActiveGear(this.latestInput);
-    this.gearBadge.textContent = VARIPOWER_GEARS[activeGear].label;
-    this.gearBadge.classList.toggle('pill-hot', activeGear === 'hare');
-    this.gearBadge.classList.toggle('pill-green', activeGear !== 'hare');
+    if (this.vehicles.mode === 'scorpion') {
+      const activeGear = this.tractor.getActiveGear(this.latestInput);
+      this.gearBadge.textContent = VARIPOWER_GEARS[activeGear].label;
+      this.gearBadge.classList.toggle('pill-hot', activeGear === 'hare');
+      this.gearBadge.classList.toggle('pill-green', activeGear !== 'hare');
+    } else {
+      this.gearBadge.textContent = tel.label;
+      this.gearBadge.classList.remove('pill-hot');
+      this.gearBadge.classList.add('pill-green');
+    }
 
     const dotX = THREE.MathUtils.clamp((this.tractor.rollDeg / 38) * 12, -12, 12);
     const dotY = THREE.MathUtils.clamp((-this.tractor.pitchDeg / 38) * 12, -12, 12);
@@ -2271,10 +2366,15 @@ class ScorpionGame {
             { x: REAL_SPOTS.sebaldPier.x, z: REAL_SPOTS.sebaldPier.z, color: '#5bc4f5', pulse: true },
             { x: REAL_SPOTS.muensingChurch.x, z: REAL_SPOTS.muensingChurch.z, color: '#ffe370', pulse: false }
           ];
-    this.minimap.render(this.tractor.position, this.tractor.heading, carDots, markers, this.elapsed);
+    const activePos = this.vehicles.getActivePosition(this.tractor.position);
+    const activeHeading = this.vehicles.getActiveHeading(this.tractor.heading);
+    this.minimap.render(activePos, activeHeading, carDots, markers, this.elapsed);
   }
 
   private updateCamera(dt: number): void {
+    const tel = this.vehicles.getTelemetry(this.tractor.position, this.tractor.heading, this.tractor.speed);
+    const isScorpion = this.vehicles.mode === 'scorpion';
+
     if (!this.started) {
       const a = this.elapsed * 0.25 + 0.7;
       this.camera.position.set(
@@ -2286,8 +2386,8 @@ class ScorpionGame {
       return;
     }
 
-    // Keep shadow frustum smoothly centered on the CLAAS Scorpion as you drive across the 1.2 km real Bavarian map!
-    this.sunLight.target.position.copy(this.tractor.position);
+    // Keep shadow frustum smoothly centered on whichever vehicle/explorer is active!
+    this.sunLight.target.position.copy(tel.pos);
     const sunOff =
       this.timeOfDay === 'sunset'
         ? [-110, 32, -25]
@@ -2297,22 +2397,29 @@ class ScorpionGame {
             ? [95, 45, 25]
             : [65, 95, 45];
     this.sunLight.position.set(
-      this.tractor.position.x + sunOff[0],
-      this.tractor.position.y + sunOff[1],
-      this.tractor.position.z + sunOff[2]
+      tel.pos.x + sunOff[0],
+      tel.pos.y + sunOff[1],
+      tel.pos.z + sunOff[2]
     );
 
     if (this.cameraMode === 'cab') {
-      const eye = this.tractor.getCabEyeWorldPos();
-      const forward = new THREE.Vector3(0, 0.04 + this.tractor.boomPitch * 0.22, -1).applyQuaternion(
-        this.tractor.root.quaternion
-      );
-      this.camera.position.copy(eye);
-      this.camera.lookAt(eye.clone().addScaledVector(forward, 12));
+      if (isScorpion) {
+        const eye = this.tractor.getCabEyeWorldPos();
+        const forward = new THREE.Vector3(0, 0.04 + this.tractor.boomPitch * 0.22, -1).applyQuaternion(
+          this.tractor.root.quaternion
+        );
+        this.camera.position.copy(eye);
+        this.camera.lookAt(eye.clone().addScaledVector(forward, 12));
+      } else {
+        const eye = tel.eyePos.clone();
+        const fwd = new THREE.Vector3(-Math.sin(tel.heading), -0.05, -Math.cos(tel.heading));
+        this.camera.position.copy(eye);
+        this.camera.lookAt(eye.clone().addScaledVector(fwd, 14));
+      }
       return;
     }
 
-    if (this.cameraMode === 'boom') {
+    if (this.cameraMode === 'boom' && isScorpion) {
       const tip = this.tractor.getBoomTipWorldPos();
       const back = new THREE.Vector3(Math.sin(this.tractor.heading), 0.72, Math.cos(this.tractor.heading));
       const targetPos = tip.clone().addScaledVector(back, 5.2);
@@ -2328,18 +2435,18 @@ class ScorpionGame {
     }
 
     const insideDairyBarn =
-      Math.abs(this.tractor.position.x - DAIRY_BARN_CENTER.x) < 14.0 &&
-      Math.abs(this.tractor.position.z - DAIRY_BARN_CENTER.z) < 31.5;
-    const effDist = insideDairyBarn ? Math.min(this.camDist, 7.6) : this.camDist;
+      Math.abs(tel.pos.x - DAIRY_BARN_CENTER.x) < 14.0 &&
+      Math.abs(tel.pos.z - DAIRY_BARN_CENTER.z) < 31.5;
+    const effDist = insideDairyBarn ? Math.min(this.camDist, 6.8) : this.camDist;
     const effPitch = insideDairyBarn ? Math.min(this.camPitch, 0.22) : this.camPitch;
-    const angle = this.tractor.heading + this.camYawOffset;
+    const angle = tel.heading + this.camYawOffset;
     const horiz = Math.cos(effPitch) * effDist;
-    const desiredX = this.tractor.position.x + Math.sin(angle) * horiz;
-    const desiredZ = this.tractor.position.z + Math.cos(angle) * horiz;
-    const groundAtCam = getDrivableGroundY(desiredX, desiredZ);
+    const desiredX = tel.pos.x + Math.sin(angle) * horiz;
+    const desiredZ = tel.pos.z + Math.cos(angle) * horiz;
+    const groundAtCam = this.vehicles.mode === 'boat' ? WATER_LEVEL : getDrivableGroundY(desiredX, desiredZ);
     const desiredPos = new THREE.Vector3(
       desiredX,
-      Math.max(groundAtCam + 1.8, this.tractor.position.y + 1.7 + Math.sin(effPitch) * effDist),
+      Math.max(groundAtCam + 1.4, tel.pos.y + tel.camHeight * 0.75 + Math.sin(effPitch) * effDist),
       desiredZ
     );
     if (insideDairyBarn) {
@@ -2348,9 +2455,9 @@ class ScorpionGame {
 
     // Prevent chase camera from clipping inside shed roofs, barns, or village walls!
     const pivot = this.camRayOrigin.set(
-      this.tractor.position.x,
-      this.tractor.position.y + 2.35,
-      this.tractor.position.z
+      tel.pos.x,
+      tel.pos.y + tel.camHeight,
+      tel.pos.z
     );
     const rayVec = this.camRayDir.subVectors(desiredPos, pivot);
     const maxDist = rayVec.length();
@@ -2427,9 +2534,9 @@ class ScorpionGame {
     }
 
     const desiredLook = new THREE.Vector3(
-      this.tractor.position.x - Math.sin(this.tractor.heading) * 2.2,
-      this.tractor.position.y + 2.25 + this.tractor.boomPitch * 1.1,
-      this.tractor.position.z - Math.cos(this.tractor.heading) * 2.2
+      tel.pos.x - Math.sin(tel.heading) * 2.2,
+      tel.pos.y + tel.camHeight + (isScorpion ? this.tractor.boomPitch * 1.1 : 0.15),
+      tel.pos.z - Math.cos(tel.heading) * 2.2
     );
 
     const lerpRate = this.camPullFrac < 0.92 ? 15 : 6.5;
@@ -2446,23 +2553,24 @@ class ScorpionGame {
   }
 
   private snapCameraToTractor(): void {
-    const angle = this.tractor.heading + this.camYawOffset;
+    const tel = this.vehicles.getTelemetry(this.tractor.position, this.tractor.heading, this.tractor.speed);
+    const angle = tel.heading + this.camYawOffset;
     const horiz = Math.cos(this.camPitch) * this.camDist;
-    const tx = this.tractor.chassisBody.position.x;
-    const tz = this.tractor.chassisBody.position.z;
-    const ty = getDrivableGroundY(tx, tz);
+    const tx = tel.pos.x;
+    const tz = tel.pos.z;
+    const ty = this.vehicles.mode === 'boat' ? WATER_LEVEL : getDrivableGroundY(tx, tz);
     const desiredX = tx + Math.sin(angle) * horiz;
     const desiredZ = tz + Math.cos(angle) * horiz;
-    const groundAtCam = getDrivableGroundY(desiredX, desiredZ);
+    const groundAtCam = this.vehicles.mode === 'boat' ? WATER_LEVEL : getDrivableGroundY(desiredX, desiredZ);
     this.smoothCamPos.set(
       desiredX,
-      Math.max(groundAtCam + 2.2, ty + 2.1 + Math.sin(this.camPitch) * this.camDist),
+      Math.max(groundAtCam + 1.8, ty + tel.camHeight * 0.8 + Math.sin(this.camPitch) * this.camDist),
       desiredZ
     );
     this.smoothLookAt.set(
-      tx - Math.sin(this.tractor.heading) * 2.2,
-      ty + 2.25 + this.tractor.boomPitch * 1.1,
-      tz - Math.cos(this.tractor.heading) * 2.2
+      tx - Math.sin(tel.heading) * 2.2,
+      ty + tel.camHeight + (this.vehicles.mode === 'scorpion' ? this.tractor.boomPitch * 1.1 : 0.15),
+      tz - Math.cos(tel.heading) * 2.2
     );
     this.camera.position.copy(this.smoothCamPos);
     this.camera.lookAt(this.smoothLookAt);
@@ -2485,22 +2593,47 @@ class ScorpionGame {
     // Fixed 60Hz Cannon-es physics steps (with preStep applying suspension, tire grip & load-moment forces every substep!)
     this.world.step(1 / 60, dt, 3);
 
-    this.tractor.update(dt, this.elapsed, input, this.propMgr.props, this.realWorld.objects);
+    const parkedTractorInput: TractorInput = {
+      throttle: 0,
+      steer: 0,
+      boomLift: 0,
+      boomExtend: 0,
+      headTilt: 0,
+      boost: false,
+      creep: false,
+      actionHeld: false
+    };
+    this.tractor.update(
+      dt,
+      this.elapsed,
+      this.vehicles.mode === 'scorpion' ? input : parkedTractorInput,
+      this.propMgr.props,
+      this.realWorld.objects
+    );
+    this.vehicles.update(dt, this.elapsed, {
+      throttle: input.throttle,
+      steer: input.steer,
+      boost: input.boost,
+      jump: this.keys.has('Space')
+    });
     this.propMgr.syncMeshes(dt, this.farm.trailerDeckY);
+
+    const activePos = this.vehicles.getActivePosition(this.tractor.position);
+    const activeSpeed = this.vehicles.getActiveSpeedMs(this.tractor.speed);
 
     this.farm.update(dt, this.elapsed);
     this.realWorld.update(
       dt,
       this.elapsed,
-      this.tractor.position,
-      this.tractor.speed,
+      activePos,
+      activeSpeed,
       this.tractor.getHoldWorldPos(),
       this.tractor.getTipSpeed()
     );
     this.destruction.update(
       dt,
-      this.tractor.position,
-      this.tractor.speed,
+      activePos,
+      activeSpeed,
       this.tractor.getHoldWorldPos(),
       this.tractor.getTipSpeed()
     );
@@ -2514,7 +2647,7 @@ class ScorpionGame {
       this.churchBellTimer -= dt;
       if (this.churchBellTimer <= 0) {
         this.churchBellTimer = 40 + Math.random() * 18;
-        const dChurch = this.tractor.position.distanceTo(this.realWorld.churchPos);
+        const dChurch = activePos.distanceTo(this.realWorld.churchPos);
         const atten = THREE.MathUtils.clamp(1 - dChurch / 360, 0.14, 1.0);
         this.audio.playChurchBell(atten);
       }
@@ -2529,27 +2662,29 @@ class ScorpionGame {
       this.evaluateZonesAndContracts();
       this.updateRackAndPrompts();
       this.updateHUD(dt);
-      const surface = getSurfaceType(this.tractor.position.x, this.tractor.position.z);
-      const carriedLoadNorm = Math.min(1, this.tractor.getCarriedMassKg() / 1600);
+      const isSilentMode = this.vehicles.mode === 'bike' || this.vehicles.mode === 'foot';
+      const surface = this.vehicles.mode === 'boat' ? 'water' : getSurfaceType(activePos.x, activePos.z);
+      const carriedLoadNorm = this.vehicles.mode === 'scorpion' ? Math.min(1, this.tractor.getCarriedMassKg() / 1600) : 0;
       this.audio.updateContinuous(
-        this.tractor.speed / 12,
-        input.throttle,
-        this.tractor.hydroLoad,
-        this.tractor.squeezePressure,
+        isSilentMode ? 0 : activeSpeed / (this.vehicles.mode === 'unimog' ? 18 : 12),
+        isSilentMode ? 0 : input.throttle,
+        this.vehicles.mode === 'scorpion' ? this.tractor.hydroLoad : 0,
+        this.vehicles.mode === 'scorpion' ? this.tractor.squeezePressure : 0,
         surface,
         carriedLoadNorm,
-        this.tractor.wheelsOnGround
+        this.vehicles.mode === 'scorpion' ? this.tractor.wheelsOnGround : isSilentMode ? 0 : 4
       );
       // Determine current Bavarian area for ambient audio (lake waves, woodland birds, farm cowbells, village)
-      const px = this.tractor.position.x;
-      const pz = this.tractor.position.z;
+      const px = activePos.x;
+      const pz = activePos.z;
       const shoreDist = px - getShorelineX(pz);
       const dFarm = Math.hypot(px - FARM_CENTER.x, pz - FARM_CENTER.z);
+      const dDairy = Math.hypot(px - DAIRY_BARN_CENTER.x, pz - DAIRY_BARN_CENTER.z);
       const dVillage = Math.hypot(px - REAL_SPOTS.muensingChurch.x, pz - REAL_SPOTS.muensingChurch.z);
       const area: 'forest' | 'farm' | 'lake' | 'village' =
-        shoreDist < 170
+        this.vehicles.mode === 'boat' || shoreDist < 170
           ? 'lake'
-          : dFarm < 220 || Math.hypot(px - 496, pz + 1189) < 160
+          : dFarm < 220 || dDairy < 160 || Math.hypot(px - 496, pz + 1189) < 160
             ? 'farm'
             : dVillage < 240
               ? 'village'
@@ -2583,6 +2718,7 @@ class ScorpionGame {
         return true;
       },
       setTime: (tod: TimeOfDay) => this.applyTimeOfDay(tod),
+      setVehicle: (m: VehicleMode) => this.switchVehicleMode(m, false),
       selectContract: (id: ContractId) => this.selectContract(id, true),
       listContracts: () => BAVARIAN_CONTRACTS.map((c) => ({ id: c.id, title: c.title, village: c.village, payout: c.payoutEUR })),
       goToDemoSite: () => {
@@ -2629,7 +2765,11 @@ class ScorpionGame {
         this.syntheticInput = inp;
       },
       teleport: (x: number, z: number, heading: number) => {
-        this.tractor.teleportTo(x, z, heading);
+        if (this.vehicles.mode === 'scorpion') {
+          this.tractor.teleportTo(x, z, heading);
+        } else {
+          this.vehicles.teleportActive(x, z, heading);
+        }
         this.snapCameraToTractor();
       },
       setCameraOrbit: (yawOff: number, pitch: number, dist: number) => {

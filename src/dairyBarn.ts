@@ -69,12 +69,70 @@ export class WeipertshausenDairyBarn {
       }
     };
 
+    // --- Procedural Bavarian weathered larch vertical timber plank & plaster textures ---
+    const makeVerticalTimberTex = (baseHex: string, plankPalette: string[], repeatX = 12, repeatY = 2): THREE.CanvasTexture => {
+      const c = document.createElement('canvas');
+      c.width = 256;
+      c.height = 256;
+      const ctx = c.getContext('2d')!;
+      ctx.fillStyle = baseHex;
+      ctx.fillRect(0, 0, 256, 256);
+      const cols = 12;
+      const cw = 256 / cols;
+      for (let i = 0; i < cols; i++) {
+        ctx.fillStyle = plankPalette[i % plankPalette.length];
+        ctx.fillRect(i * cw + 1.5, 0, cw - 3, 256);
+        ctx.fillStyle = 'rgba(26, 16, 8, 0.48)';
+        ctx.fillRect(i * cw, 0, 2.2, 256);
+        for (let g = 0; g < 6; g++) {
+          ctx.fillStyle = g % 2 === 0 ? 'rgba(30, 18, 8, 0.14)' : 'rgba(220, 195, 165, 0.1)';
+          ctx.fillRect(i * cw + 3 + g * 2.6, 0, 1.2, 256);
+        }
+      }
+      // Subtle horizontal nailer battens
+      ctx.fillStyle = 'rgba(24, 15, 7, 0.2)';
+      ctx.fillRect(0, 62, 256, 4);
+      ctx.fillRect(0, 188, 256, 4);
+      const tex = new THREE.CanvasTexture(c);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(repeatX, repeatY);
+      tex.anisotropy = 4;
+      return tex;
+    };
+
+    const makePlasterTex = (): THREE.CanvasTexture => {
+      const c = document.createElement('canvas');
+      c.width = 256;
+      c.height = 256;
+      const ctx = c.getContext('2d')!;
+      ctx.fillStyle = '#e7e2d7';
+      ctx.fillRect(0, 0, 256, 256);
+      for (let i = 0; i < 3000; i++) {
+        const v = 205 + ((i * 37) % 34);
+        ctx.fillStyle = `rgba(${v},${v - 4},${v - 10},0.28)`;
+        ctx.fillRect((i * 73) % 256, (i * 139) % 256, 2, 2);
+      }
+      // Subtle grey splash plinth near ground
+      ctx.fillStyle = 'rgba(130, 126, 118, 0.32)';
+      ctx.fillRect(0, 224, 256, 32);
+      const tex = new THREE.CanvasTexture(c);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.ClampToEdgeWrapping;
+      return tex;
+    };
+
+    const gableTimberTex = makeVerticalTimberTex('#4d3622', ['#6b4e33', '#61462d', '#74563a', '#5b4129', '#6e5136'], 0.42, 0.2);
+    const darkTimberTex = makeVerticalTimberTex('#3b291a', ['#4e3824', '#46321f', '#573f2a', '#422e1c'], 10, 2);
+
     // --- Shared PBR Materials (lean draw calls, stylized Bavarian realism) ---
     const matConcrete = new THREE.MeshStandardMaterial({ color: 0xb0a798, roughness: 0.85 });
     const matSlats = new THREE.MeshStandardMaterial({ color: 0x5c5449, roughness: 0.92 });
     const matConcreteWall = new THREE.MeshStandardMaterial({ color: 0x8e897f, roughness: 0.86 });
-    const matTimberDark = new THREE.MeshStandardMaterial({ color: 0x4b3624, roughness: 0.86 });
-    const matTimberGable = new THREE.MeshStandardMaterial({ color: 0x674b32, roughness: 0.88 });
+    const matTimberDark = new THREE.MeshStandardMaterial({ map: darkTimberTex, roughness: 0.88 });
+    const matTimberGable = new THREE.MeshStandardMaterial({ map: gableTimberTex, roughness: 0.88 });
     const matRoofOuter = new THREE.MeshStandardMaterial({ color: 0x2f333a, roughness: 0.72, metalness: 0.12 });
     const matSteelDark = new THREE.MeshStandardMaterial({ color: 0x494d52, roughness: 0.52, metalness: 0.72 });
     const matGalv = new THREE.MeshStandardMaterial({ color: 0x9aa2a8, roughness: 0.44, metalness: 0.75 });
@@ -82,7 +140,7 @@ export class WeipertshausenDairyBarn {
     const matCubicleGreen = new THREE.MeshStandardMaterial({ color: 0x1b8a5a, roughness: 0.45, metalness: 0.2 });
     const matStraw = new THREE.MeshStandardMaterial({ color: 0xba9b58, roughness: 0.94 });
     const matTmr = new THREE.MeshStandardMaterial({ color: 0x8a703c, roughness: 0.96 });
-    const matPlaster = new THREE.MeshStandardMaterial({ color: 0xe6e2d8, roughness: 0.82 });
+    const matPlaster = new THREE.MeshStandardMaterial({ map: makePlasterTex(), roughness: 0.84 });
     const matYellow = new THREE.MeshStandardMaterial({ color: 0xcab832, roughness: 0.74 });
     const matHopper = new THREE.MeshStandardMaterial({ color: 0xd8d5ca, roughness: 0.55 });
     const matRed = new THREE.MeshStandardMaterial({ color: 0xb62b26, roughness: 0.45, metalness: 0.18 });

@@ -32,19 +32,19 @@ export class VillageGardensAndLife {
       if (!res.ok) return;
       const boxes: [number, number, number, number, number, number, number?][] = await res.json();
 
-      // Build lightweight road spatial hash for instant road-clearance checks
+      // Build spatial hashes for roads, streams, LoD2 buildings, and hero landmarks
       const CELL = 60;
-      const roadGrid = new Map<string, [number, number, number, number][]>();
-      for (const r of OSM_DATA.roads) {
-        const pts = r.pts;
+      const roadGrid = new Map<string, [number, number, number, number, number][]>();
+      const addLinearSegments = (pts: [number, number][], halfW: number): void => {
+        const pad = Math.max(10, halfW + 4);
         for (let i = 0; i < pts.length - 1; i++) {
           const [ax, az] = pts[i];
           const [bx, bz] = pts[i + 1];
-          const seg: [number, number, number, number] = [ax, az, bx, bz];
-          const x0 = Math.floor((Math.min(ax, bx) - 10) / CELL);
-          const x1 = Math.floor((Math.max(ax, bx) + 10) / CELL);
-          const z0 = Math.floor((Math.min(az, bz) - 10) / CELL);
-          const z1 = Math.floor((Math.max(az, bz) + 10) / CELL);
+          const seg: [number, number, number, number, number] = [ax, az, bx, bz, halfW];
+          const x0 = Math.floor((Math.min(ax, bx) - pad) / CELL);
+          const x1 = Math.floor((Math.max(ax, bx) + pad) / CELL);
+          const z0 = Math.floor((Math.min(az, bz) - pad) / CELL);
+          const z1 = Math.floor((Math.max(az, bz) + pad) / CELL);
           for (let cx = x0; cx <= x1; cx++) {
             for (let cz = z0; cz <= z1; cz++) {
               const k = `${cx}_${cz}`;
@@ -57,20 +57,123 @@ export class VillageGardensAndLife {
             }
           }
         }
+      };
+
+      for (const r of OSM_DATA.roads) {
+        const halfW =
+          r.hw === 'secondary' || r.hw === 'tertiary'
+            ? 4.6
+            : r.hw === 'residential' || r.hw === 'unclassified' || r.hw === 'living_street'
+              ? 3.5
+              : 2.85;
+        addLinearSegments(r.pts, halfW);
+      }
+      for (const s of OSM_DATA.streams) {
+        addLinearSegments(s.pts, 2.4);
       }
 
-      const clearOfRoads = (x: number, z: number, minDist = 4.6): boolean => {
+      const clearOfRoads = (x: number, z: number, extraPad = 1.4): boolean => {
         const segs = roadGrid.get(`${Math.floor(x / CELL)}_${Math.floor(z / CELL)}`);
         if (!segs) return true;
-        for (const [ax, az, bx, bz] of segs) {
+        for (const [ax, az, bx, bz, halfW] of segs) {
           const dx = bx - ax;
           const dz = bz - az;
           const l2 = dx * dx + dz * dz;
           const t = l2 > 1e-4 ? Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / l2)) : 0;
-          if (Math.hypot(x - (ax + dx * t), z - (az + dz * t)) < minDist) return false;
+          const minDist = halfW + extraPad;
+          const px = x - (ax + dx * t);
+          const pz = z - (az + dz * t);
+          if (px * px + pz * pz < minDist * minDist) return false;
         }
         return true;
       };
+
+      interface BuildingOBB {
+        idx: number;
+        cx: number;
+        cz: number;
+        halfW: number;
+        halfD: number;
+        cosR: number;
+        sinR: number;
+      }
+      const bldgGrid = new Map<string, BuildingOBB[]>();
+      const insertBuildingOBB = (obb: BuildingOBB): void => {
+        const aabbHalfX = Math.abs(obb.halfW * obb.cosR) + Math.abs(obb.halfD * obb.sinR) + 6;
+        const aabbHalfZ = Math.abs(obb.halfW * obb.sinR) + Math.abs(obb.halfD * obb.cosR) + 6;
+        const x0 = Math.floor((obb.cx - aabbHalfX) / CELL);
+        const x1 = Math.floor((obb.cx + aabbHalfX) / CELL);
+        const z0 = Math.floor((obb.cz - aabbHalfZ) / CELL);
+        const z1 = Math.floor((obb.cz + aabbHalfZ) / CELL);
+        for (let gx = x0; gx <= x1; gx++) {
+          for (let gz = z0; gz <= z1; gz++) {
+            const k = `${gx}_${gz}`;
+            let arr = bldgGrid.get(k);
+            if (!arr) {
+              arr = [];
+              bldgGrid.set(k, arr);
+            }
+            arr.push(obb);
+          }
+        }
+      };
+
+      for (let i = 0; i < boxes.length; i++) {
+        const [cx, , cz, w, , d, rotY = 0] = boxes[i];
+        insertBuildingOBB({
+          idx: i,
+          cx,
+          cz,
+          halfW: w * 0.5,
+          halfD: d * 0.5,
+          cosR: Math.cos(rotY),
+          sinR: Math.sin(rotY)
+        });
+      }
+
+      const heroBoxes: [number, number, number, number][] = [
+        [1384.8, 985.7, 26, 20],
+        [1452.2, 1048.9, 20, 16],
+        [-1050.3, 848.6, 20, 26],
+        [-996.9, 690.8, 15, 11],
+        [-262, 394, 14, 12],
+        [1587, 906.5, 8, 10]
+      ];
+      for (const [cx, cz, halfW, halfD] of heroBoxes) {
+        insertBuildingOBB({ idx: -1, cx, cz, halfW, halfD, cosR: 1, sinR: 0 });
+      }
+
+      const clearOfOtherBuildings = (px: number, pz: number, selfIdx: number, pad = 1.4): boolean => {
+        const list = bldgGrid.get(`${Math.floor(px / CELL)}_${Math.floor(pz / CELL)}`);
+        if (!list) return true;
+        const padSq = pad * pad;
+        for (const b of list) {
+          if (b.idx === selfIdx) continue;
+          const dx = px - b.cx;
+          const dz = pz - b.cz;
+          const lx = dx * b.cosR - dz * b.sinR;
+          const lz = dx * b.sinR + dz * b.cosR;
+          const ox = Math.max(0, Math.abs(lx) - b.halfW);
+          const oz = Math.max(0, Math.abs(lz) - b.halfD);
+          if (ox * ox + oz * oz < padSq) return false;
+        }
+        return true;
+      };
+
+      const clearAt = (px: number, pz: number, selfIdx: number): boolean =>
+        clearOfRoads(px, pz, 1.4) && clearOfOtherBuildings(px, pz, selfIdx, 1.4);
+
+      const clearSpan = (
+        px: number,
+        pz: number,
+        dirX: number,
+        dirZ: number,
+        halfSpan: number,
+        selfIdx: number
+      ): boolean =>
+        clearAt(px, pz, selfIdx) &&
+        clearAt(px + dirX * halfSpan, pz + dirZ * halfSpan, selfIdx) &&
+        clearAt(px - dirX * halfSpan, pz - dirZ * halfSpan, selfIdx);
 
       // Collect garden placements around residential-sized village houses (strictly clear of roads & other houses)
       const fences: { x: number; y: number; z: number; rot: number; len: number }[] = [];
@@ -102,9 +205,9 @@ export class VillageGardensAndLife {
         for (const sideSign of [1, -1]) {
           const yardDistZ = d * 0.5 + 3.4;
           const [bx, bz] = toWorld(0, sideSign * yardDistZ);
-          if (clearOfRoads(bx, bz, 4.4)) {
+          const span = Math.min(w * 0.84, 9.5);
+          if (clearSpan(bx, bz, cosR, -sinR, span * 0.48, i)) {
             const by = getTerrainHeight(bx, bz);
-            const span = Math.min(w * 0.84, 9.5);
             if ((i + (sideSign > 0 ? 0 : 1)) % 3 !== 0) {
               hedges.push({ x: bx, y: by, z: bz, rot: rotY, len: span });
             } else {
@@ -112,7 +215,7 @@ export class VillageGardensAndLife {
             }
             if (sideSign === 1 && i % 2 === 0) {
               const [lx, lz] = toWorld(span * 0.5 + 0.55, sideSign * (yardDistZ - 0.4));
-              if (clearOfRoads(lx, lz, 4.1)) {
+              if (clearAt(lx, lz, i)) {
                 lanterns.push({ x: lx, y: getTerrainHeight(lx, lz), z: lz });
               }
             }
@@ -120,7 +223,7 @@ export class VillageGardensAndLife {
 
           // Colorful cottage flowerbed tucked close to the house lawn
           const [fx, fz] = toWorld(sideSign * (w * 0.22), sideSign * (d * 0.5 + 1.55));
-          if (clearOfRoads(fx, fz, 4.2)) {
+          if (clearSpan(fx, fz, cosR, -sinR, 1.15, i)) {
             flowerBeds.push({
               x: fx,
               y: getTerrainHeight(fx, fz),
@@ -136,19 +239,21 @@ export class VillageGardensAndLife {
 
         // 3. Raised wooden Bavarian vegetable garden bed (Hochbeet) or bench on side lawn
         const [vx, vz] = toWorld(-primarySign * yardDistX, 0);
-        if (clearOfRoads(vx, vz, 4.4)) {
-          const vy = getTerrainHeight(vx, vz);
-          if (i % 2 === 0) {
-            vegBeds.push({ x: vx, y: vy, z: vz, rot: rotY + Math.PI / 2 });
-          } else {
-            benches.push({ x: vx, y: vy, z: vz, rot: rotY + Math.PI / 2 });
+        if (i % 2 === 0) {
+          if (clearSpan(vx, vz, sinR, cosR, 1.05, i)) {
+            vegBeds.push({ x: vx, y: getTerrainHeight(vx, vz), z: vz, rot: rotY + Math.PI / 2 });
+          }
+        } else {
+          if (clearSpan(vx, vz, sinR, cosR, 0.8, i)) {
+            // Bench sits at -primarySign * yardDistX with backrest on local -Z; -primarySign * PI/2 faces outward
+            benches.push({ x: vx, y: getTerrainHeight(vx, vz), z: vz, rot: rotY - primarySign * (Math.PI / 2) });
           }
         }
 
         // 4. Stacked split firewood (Holzstapel) tucked neatly beside ~65% of houses/farmhouses
         if (i % 3 !== 1) {
           const [wx, wz] = toWorld(primarySign * (w * 0.5 + 1.1), -primarySign * (d * 0.18));
-          if (clearOfRoads(wx, wz, 4.2)) {
+          if (clearSpan(wx, wz, sinR, cosR, 1.25, i)) {
             woodStacks.push({ x: wx, y: getTerrainHeight(wx, wz), z: wz, rot: rotY + Math.PI / 2 });
           }
         }

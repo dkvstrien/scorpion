@@ -477,6 +477,9 @@ export class ClaasScorpion {
     this.chassisBody.velocity.set(0, 0, 0);
     this.chassisBody.angularVelocity.set(0, 0, 0);
     this.chassisBody.quaternion.setFromEuler(0, heading, 0);
+    this.position.set(x, gy, z);
+    this.root.position.set(x, gy + this.comY + 0.05, z);
+    this.root.quaternion.setFromEuler(new THREE.Euler(0, heading, 0));
     this.heading = heading;
     this.isTipped = false;
     this.wasTipped = false;
