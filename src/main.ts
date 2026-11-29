@@ -1,6 +1,7 @@
 import './style.css';
 import * as THREE from 'three';
 import { updateFoliageWind } from './treeKit';
+import { setLakeSky, updateLake } from './water';
 import * as CANNON from 'cannon-es';
 import { FarmAudio } from './audio';
 import { ParticleSystem } from './particles';
@@ -1207,6 +1208,7 @@ class ScorpionGame {
       this.skyDomeMat.uniforms.uHorizonColor.value.copy(horC);
       this.skyDomeMat.uniforms.uSunColor.value.copy(sunCol);
       this.skyDomeMat.uniforms.uSunDir.value.set(cfg.sunOff[0], cfg.sunOff[1], cfg.sunOff[2]).normalize();
+      setLakeSky(midC.clone().lerp(topC, 0.5), horC, this.skyDomeMat.uniforms.uSunDir.value, sunCol, Math.min(1, sunInt / 1.85));
     }
     if (this.cloudMat) {
       const cCol = new THREE.Color(
@@ -2786,6 +2788,7 @@ class ScorpionGame {
     this.elapsed += dt;
     {
       const wxPreset = this.weather ? this.weather.getAtmosphere().preset : 'summer';
+      updateLake(this.elapsed);
       updateFoliageWind(this.elapsed, wxPreset === 'rain' ? 2.2 : wxPreset === 'winter' ? 1.3 : wxPreset === 'autumn' ? 1.5 : 1.0);
     }
 

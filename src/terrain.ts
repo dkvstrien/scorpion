@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import * as CANNON from 'cannon-es';
 import muensingRaw from './data/muensingData.json';
-import { createWaterRippleBumpTexture } from './textures';
+import { createFarShore, createLakeWater, softenFog } from './water';
 
 export interface MuensingOSMData {
   meta: {
@@ -619,24 +619,10 @@ export function buildRealMuensingTerrain(
   body.quaternion.setFromEuler(-Math.PI / 2, 0, 0);
   world.addBody(body);
 
-  // Shimmering Alpine Emerald-Blue Starnberger See water plane with subtle animated ripples
-  const waterRipple = createWaterRippleBumpTexture();
-  const waterGeo = new THREE.PlaneGeometry(2400, 3800, 32, 32);
-  waterGeo.rotateX(-Math.PI / 2);
-  const waterMat = new THREE.MeshStandardMaterial({
-    color: 0x1b6673,
-    roughness: 0.15,
-    metalness: 0.42,
-    bumpMap: waterRipple,
-    bumpScale: 0.13,
-    transparent: true,
-    opacity: 0.88
-  });
-  const waterMesh = new THREE.Mesh(waterGeo, waterMat);
-  waterMesh.position.set(-2250, WATER_LEVEL, 0);
-  waterMesh.receiveShadow = true;
-  waterMesh.userData.rippleTex = waterRipple;
-  scene.add(waterMesh);
+  // Starnberger See: shader water with waves, sky reflection, sun glitter and a shoreline foam line,
+  // plus the hazy far western shore so the lake has another side.
+  const waterMesh = createLakeWater(scene, WATER_LEVEL, getTerrainHeight, getShorelineX, WORLD_MIN_Z, WORLD_MAX_Z);
+  createFarShore(scene, WATER_LEVEL, -3350, WORLD_MIN_Z - 900, WORLD_MAX_Z + 900);
 
   // Panoramic 2-Layer Sculpted Bavarian Alps (Voralpen foothills + Karwendel / Wetterstein / Zugspitze crest)
   // Softly hazed along the southern horizon so silhouettes feel genuinely Alpine rather than giant cones!
@@ -726,6 +712,7 @@ export function buildRealMuensingTerrain(
       flatShading: true,
       side: THREE.DoubleSide
     });
+    softenFog(mat, 0.6); // let the Alps read through the haze on the southern horizon
     return new THREE.Mesh(geo, mat);
   };
 
