@@ -14,6 +14,7 @@ import { BavarianCanopySystem } from './foliage';
 import { VillageGardensAndLife } from './villageLife';
 import { BavarianWildlife } from './wildlife';
 import { BavarianVignettes } from './vignettes';
+import { BavarianTrafficSystem } from './traffic';
 import {
   createAsphaltTexture,
   createBaroqueChurchTexture,
@@ -838,6 +839,7 @@ export class RealMuensingWorld {
   public villageGardens!: VillageGardensAndLife;
   public wildlife!: BavarianWildlife;
   public vignettes!: BavarianVignettes;
+  public traffic!: BavarianTrafficSystem;
   private currentNightAmount = 0;
 
   private sailboats: { group: THREE.Group; basePos: THREE.Vector3; phase: number; driftAmp: number }[] = [];
@@ -891,6 +893,7 @@ export class RealMuensingWorld {
     this.villageGardens = new VillageGardensAndLife(scene);
     this.wildlife = new BavarianWildlife(scene);
     this.vignettes = new BavarianVignettes(scene);
+    this.traffic = new BavarianTrafficSystem(scene);
     buildBavarianWorldDetails(scene);
     this.buildInteractivePropsAndCars();
     this.buildDestructibleTreesAndLamps();
@@ -900,6 +903,7 @@ export class RealMuensingWorld {
   public setNightMode(nightAmount: number): void {
     this.currentNightAmount = nightAmount;
     this.villageGardens?.setNightMode(nightAmount);
+    this.traffic?.setNightMode(nightAmount);
     this.warmWindowMat.emissiveIntensity = 0.22 + nightAmount * 1.65;
     this.lampBulbMat.emissiveIntensity = 0.45 + nightAmount * 3.6;
     for (const mat of this.litFacadeMats) {
@@ -2213,21 +2217,29 @@ export class RealMuensingWorld {
         [SEBALD_PIER.westX - 42, pz + 135, 0.15],
         [SEBALD_PIER.westX - 22, pz - 85, -0.6]
       ];
+      const makeSailHullGeo = (wHalf: number, sternZ: number, bowZ: number, h: number): THREE.ExtrudeGeometry => {
+        const s = new THREE.Shape();
+        s.moveTo(-wHalf * 0.85, -sternZ);
+        s.lineTo(wHalf * 0.85, -sternZ);
+        s.quadraticCurveTo(wHalf * 1.05, 0, wHalf * 0.72, bowZ * 0.65);
+        s.quadraticCurveTo(wHalf * 0.35, bowZ * 0.9, 0, bowZ);
+        s.quadraticCurveTo(-wHalf * 0.35, bowZ * 0.9, -wHalf * 0.72, bowZ * 0.65);
+        s.quadraticCurveTo(-wHalf * 1.05, 0, -wHalf * 0.85, -sternZ);
+        const g = new THREE.ExtrudeGeometry(s, { depth: h, bevelEnabled: false });
+        g.rotateX(-Math.PI / 2);
+        return g;
+      };
+      const sailHullGeo = makeSailHullGeo(0.98, 2.25, 3.25, 0.72);
+      const sailStripeGeo = makeSailHullGeo(1.01, 2.27, 3.28, 0.14);
+
       boatCoords.forEach(([bx, bz, rot], idx) => {
         const boat = new THREE.Group();
-        const hull = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.78, 4.4), hullMat);
-        hull.position.y = 0.24;
+        const hull = new THREE.Mesh(sailHullGeo, hullMat);
+        hull.position.y = -0.06;
         hull.castShadow = true;
         boat.add(hull);
-        // Tapered pointed bow + blue lake waterline stripe
-        const bow = new THREE.Mesh(new THREE.ConeGeometry(1.02, 1.85, 4), hullMat);
-        bow.rotation.x = -Math.PI / 2;
-        bow.rotation.z = Math.PI / 4;
-        bow.scale.set(1.0, 1.0, 0.56);
-        bow.position.set(0, 0.24, -3.0);
-        boat.add(bow);
-        const stripe = new THREE.Mesh(new THREE.BoxGeometry(1.94, 0.16, 4.44), stripeMat);
-        stripe.position.y = 0.08;
+        const stripe = new THREE.Mesh(sailStripeGeo, stripeMat);
+        stripe.position.y = 0.14;
         boat.add(stripe);
         const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.068, 7.2, 8), timber);
         mast.position.y = 3.75;
@@ -3132,6 +3144,7 @@ export class RealMuensingWorld {
     this.canopy.update(tractorPos.x, tractorPos.z);
     this.wildlife.update(dt, elapsed, tractorPos);
     this.vignettes.update(dt, elapsed, tractorPos, this.currentNightAmount);
+    this.traffic.update(dt, elapsed, tractorPos, tractorSpeed);
 
     for (const d of this.destructibles) {
       if (d.toppled) continue;

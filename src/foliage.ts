@@ -233,6 +233,11 @@ export class BavarianCanopySystem {
   private allConifers: FloraItem[] = [];
   private allBroadleafs: FloraItem[] = [];
 
+  private coniferMat!: THREE.MeshStandardMaterial;
+  private oakMat!: THREE.MeshStandardMaterial;
+  private bushMat!: THREE.MeshStandardMaterial;
+  private impConMat: THREE.MeshLambertMaterial | null = null;
+  private impOakMat: THREE.MeshLambertMaterial | null = null;
   private spruceMesh!: THREE.InstancedMesh;
   private pineMesh!: THREE.InstancedMesh;
   private oakMesh!: THREE.InstancedMesh;
@@ -251,22 +256,28 @@ export class BavarianCanopySystem {
   private readonly bushTints = [0xd8ecd0, 0xeaf5d4, 0xf4dfb4, 0xcce2c4, 0xf2d2c8];
 
   constructor(private scene: THREE.Scene) {
-    const treeMat = new THREE.MeshStandardMaterial({
+    this.coniferMat = new THREE.MeshStandardMaterial({
       color: 0xffffff,
       vertexColors: true,
       roughness: 0.9,
       metalness: 0.02
     });
-    const bushMat = new THREE.MeshStandardMaterial({
+    this.oakMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      vertexColors: true,
+      roughness: 0.88,
+      metalness: 0.02
+    });
+    this.bushMat = new THREE.MeshStandardMaterial({
       color: 0xffffff,
       vertexColors: true,
       roughness: 0.92
     });
 
-    this.spruceMesh = new THREE.InstancedMesh(buildSpruceGeometry(), treeMat, MAX_NEAR_SPRUCE);
-    this.pineMesh = new THREE.InstancedMesh(buildPineGeometry(), treeMat, MAX_NEAR_PINE);
-    this.oakMesh = new THREE.InstancedMesh(buildOakGeometry(), treeMat, MAX_NEAR_OAK);
-    this.bushMesh = new THREE.InstancedMesh(buildBushGeometry(), bushMat, MAX_NEAR_BUSH);
+    this.spruceMesh = new THREE.InstancedMesh(buildSpruceGeometry(), this.coniferMat, MAX_NEAR_SPRUCE);
+    this.pineMesh = new THREE.InstancedMesh(buildPineGeometry(), this.coniferMat, MAX_NEAR_PINE);
+    this.oakMesh = new THREE.InstancedMesh(buildOakGeometry(), this.oakMat, MAX_NEAR_OAK);
+    this.bushMesh = new THREE.InstancedMesh(buildBushGeometry(), this.bushMat, MAX_NEAR_BUSH);
 
     for (const m of [this.spruceMesh, this.pineMesh, this.oakMesh, this.bushMesh]) {
       m.count = 0;
@@ -343,18 +354,18 @@ export class BavarianCanopySystem {
       }
 
       // Build ultra-fast crossed-billboard distant impostor meshes for ALL 14,700 trees across the 11 km² horizon!
-      const impConMat = new THREE.MeshLambertMaterial({
+      this.impConMat = new THREE.MeshLambertMaterial({
         map: createTreeImpostorTexture('conifer'),
         alphaTest: 0.45,
         side: THREE.DoubleSide
       });
-      const impOakMat = new THREE.MeshLambertMaterial({
+      this.impOakMat = new THREE.MeshLambertMaterial({
         map: createTreeImpostorTexture('broadleaf'),
         alphaTest: 0.45,
         side: THREE.DoubleSide
       });
-      this.impConiferMesh = new THREE.InstancedMesh(buildCrossedCardGeometry(7.2, 11.4), impConMat, this.allConifers.length);
-      this.impOakMesh = new THREE.InstancedMesh(buildCrossedCardGeometry(7.6, 10.0), impOakMat, this.allBroadleafs.length);
+      this.impConiferMesh = new THREE.InstancedMesh(buildCrossedCardGeometry(7.2, 11.4), this.impConMat, this.allConifers.length);
+      this.impOakMesh = new THREE.InstancedMesh(buildCrossedCardGeometry(7.6, 10.0), this.impOakMat, this.allBroadleafs.length);
       this.impConiferMesh.frustumCulled = false;
       this.impOakMesh.frustumCulled = false;
       this.scene.add(this.impConiferMesh, this.impOakMesh);
@@ -365,6 +376,25 @@ export class BavarianCanopySystem {
     } catch (err) {
       console.error('Failed to load real Bavarian canopy flora:', err);
     }
+  }
+
+  public setSeason(snowAmount: number, autumnAmount: number): void {
+    const winterColConifer = new THREE.Color(0xd2e4ee);
+    const winterColOak = new THREE.Color(0xe6eef6);
+    const autumnColConifer = new THREE.Color(0xebe3cc);
+    const autumnColOak = new THREE.Color(0xf5a942);
+    const autumnColBush = new THREE.Color(0xe59c4a);
+    const white = new THREE.Color(0xffffff);
+
+    const cCon = white.clone().lerp(autumnColConifer, autumnAmount).lerp(winterColConifer, snowAmount);
+    const cOak = white.clone().lerp(autumnColOak, autumnAmount).lerp(winterColOak, snowAmount);
+    const cBush = white.clone().lerp(autumnColBush, autumnAmount).lerp(winterColOak, snowAmount);
+
+    this.coniferMat.color.copy(cCon);
+    this.oakMat.color.copy(cOak);
+    this.bushMat.color.copy(cBush);
+    if (this.impConMat) this.impConMat.color.copy(cCon);
+    if (this.impOakMat) this.impOakMat.color.copy(cOak);
   }
 
   public update(px: number, pz: number): void {

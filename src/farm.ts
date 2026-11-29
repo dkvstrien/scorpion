@@ -54,6 +54,7 @@ export class FarmEnvironment {
   public pondRadius = 3.4;
   public trailerDeckY = FARM_GROUND_Y + 1.02;
   public lakeWaterMesh!: THREE.Mesh;
+  public setTerrainSeason: (snowAmount: number, autumnAmount: number, wetness: number) => void = () => {};
 
   private ox = FARM_YARD_CENTER.x;
   private oy = FARM_GROUND_Y;
@@ -139,8 +140,9 @@ export class FarmEnvironment {
   private buildTerrainAndApron(scene: THREE.Scene, world: CANNON.World, groundMat: CANNON.Material): void {
     const detailBump = createDetailBumpTexture();
     const meadowTex = createMeadowDetailTexture();
-    const { waterMesh } = buildRealMuensingTerrain(scene, world, groundMat, detailBump, meadowTex);
+    const { waterMesh, setSeason } = buildRealMuensingTerrain(scene, world, groundMat, detailBump, meadowTex);
     this.lakeWaterMesh = waterMesh;
+    this.setTerrainSeason = setSeason;
 
     // High-resolution tiled Bavarian Hofpflaster & gravel farmyard apron with crisp edge transition!
     const groundTex = createTiledYardGravelTexture(14, 12);

@@ -120,7 +120,7 @@ export class ExplorerVehicleManager {
     this.boatGroup.position.copy(this.boatPos);
     this.boatGroup.rotation.y = this.boatHeading;
 
-    scene.add(this.unimogGroup, this.bikeGroup, this.footGroup, this.boatGroup);
+    scene.add(this.unimogGroup, this.bikeGroup, this.footGroup, this.boatGroup, this.boatWakeGroup);
   }
 
   public setBuildingObstacles(obbs: ObstacleObb[]): void {
@@ -666,10 +666,15 @@ export class ExplorerVehicleManager {
     const spdAbs = Math.abs(this.boatSpeed);
     this.boatWakeGroup.visible = spdAbs > 0.8;
     if (this.boatWakeGroup.visible) {
-      const lenScale = 0.45 + spdAbs * 0.14;
-      const widScale = 0.72 + spdAbs * 0.055;
+      // Keep wake riding flat ON TOP of Starnberger See water plane right behind stern (unaffected by bowRise!)
+      const sternX = this.boatPos.x + Math.sin(this.boatHeading) * 2.7;
+      const sternZ = this.boatPos.z + Math.cos(this.boatHeading) * 2.7;
+      this.boatWakeGroup.position.set(sternX, WATER_LEVEL + 0.14, sternZ);
+      this.boatWakeGroup.rotation.set(0, this.boatHeading, 0);
+      const lenScale = 0.5 + spdAbs * 0.14;
+      const widScale = 0.78 + spdAbs * 0.055;
       this.boatWakeGroup.scale.set(widScale, 1, lenScale);
-      const op = THREE.MathUtils.clamp(spdAbs / 12, 0.16, 0.58);
+      const op = THREE.MathUtils.clamp(spdAbs / 11, 0.22, 0.65);
       for (const wm of this.boatWakeMats) {
         wm.opacity = op;
       }
@@ -977,28 +982,30 @@ export class ExplorerVehicleManager {
     const capHead = new THREE.Mesh(new THREE.SphereGeometry(0.19, 8, 6), skin);
     capHead.position.set(0, 1.38, 0.28);
 
-    // Clean flat foamy V-wake trailing strictly BEHIND the stern (+Z)!
-    this.boatWakeGroup.position.set(0, 0.06, 2.7);
+    // Clean flat foamy V-wake trailing strictly BEHIND the stern (+Z), lifted just above water bob!
+    this.boatWakeGroup.position.set(0, 0.22, 2.75);
     this.boatWakeGroup.visible = false;
     this.boatWakeMats = [];
-    const wakeLeftMat = new THREE.MeshBasicMaterial({ color: 0xeef8ff, transparent: true, opacity: 0.48, depthWrite: false, side: THREE.DoubleSide });
+    const wakeLeftMat = new THREE.MeshBasicMaterial({ color: 0xf4fbff, transparent: true, opacity: 0.62, depthWrite: false, side: THREE.DoubleSide });
     const wakeRightMat = wakeLeftMat.clone();
-    const wakeCenterMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.36, depthWrite: false, side: THREE.DoubleSide });
+    const wakeCenterMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.48, depthWrite: false, side: THREE.DoubleSide });
     this.boatWakeMats.push(wakeLeftMat, wakeRightMat, wakeCenterMat);
 
     // Left & right angled V-wake arms extending backward (+Z)
     for (const side of [-1, 1]) {
-      const armGeo = new THREE.PlaneGeometry(0.55, 7.5);
+      const armGeo = new THREE.PlaneGeometry(0.65, 8.2);
       armGeo.rotateX(-Math.PI / 2);
       const arm = new THREE.Mesh(armGeo, side < 0 ? wakeLeftMat : wakeRightMat);
-      arm.position.set(side * 1.45, 0, 3.6);
+      arm.position.set(side * 1.55, 0, 3.8);
       arm.rotation.y = side * 0.28;
+      arm.renderOrder = 2;
       this.boatWakeGroup.add(arm);
     }
-    const propWashGeo = new THREE.PlaneGeometry(0.75, 5.8);
+    const propWashGeo = new THREE.PlaneGeometry(0.88, 6.2);
     propWashGeo.rotateX(-Math.PI / 2);
     const propWash = new THREE.Mesh(propWashGeo, wakeCenterMat);
-    propWash.position.set(0, 0.01, 2.9);
+    propWash.position.set(0, 0.02, 3.1);
+    propWash.renderOrder = 2;
     this.boatWakeGroup.add(propWash);
 
     this.boatGroup.add(
@@ -1012,8 +1019,7 @@ export class ExplorerVehicleManager {
       outboard,
       bowLamp,
       capTorso,
-      capHead,
-      this.boatWakeGroup
+      capHead
     );
   }
 }

@@ -29,8 +29,11 @@ function roofH(lx: number): number {
 export class WeipertshausenDairyBarn {
   public readonly root = new THREE.Group();
   private fanBlades: THREE.Object3D[] = [];
+  private cowBrushes: THREE.Object3D[] = [];
   private interiorLights: THREE.PointLight[] = [];
+  private entranceLights: THREE.PointLight[] = [];
   private ledMat!: THREE.MeshStandardMaterial;
+  private sconceBulbMat!: THREE.MeshStandardMaterial;
   private windowMat!: THREE.MeshStandardMaterial;
   private curtainMat!: THREE.MeshStandardMaterial;
   private skylightMat!: THREE.MeshStandardMaterial;
@@ -173,6 +176,12 @@ export class WeipertshausenDairyBarn {
       color: 0xf4f7ff,
       emissive: 0xf4f7ff,
       emissiveIntensity: 0.4,
+      roughness: 0.2
+    });
+    this.sconceBulbMat = new THREE.MeshStandardMaterial({
+      color: 0xffe8b8,
+      emissive: 0xffc66e,
+      emissiveIntensity: 0.45,
       roughness: 0.2
     });
     this.windowMat = new THREE.MeshStandardMaterial({
@@ -657,23 +666,382 @@ export class WeipertshausenDairyBarn {
       win.position.set(wsWestX - 0.02, gy + 2.55, dz);
       scene.add(door, win);
     }
+
+    const localGroundY = (lx: number, lz: number): number => {
+      const [wx, , wz] = localToWorld(lx, 0, lz);
+      return getTerrainHeight(wx, wz) - baseY;
+    };
+
+    // 13. PARKED STYLIZED GREEN BAVARIAN TRACTOR + COUPLED RED VERTICAL-AUGER TMR FEED MIXER WAGON
+    // Placed cleanly on the East-Southeast apron (lx = +17.5, lz = +12.5), well clear of feed alley & workshop doors.
+    const matTractorGreen = new THREE.MeshStandardMaterial({ color: 0x3b8c26, roughness: 0.42, metalness: 0.16 });
+    const matTire = new THREE.MeshStandardMaterial({ color: 0x1e2022, roughness: 0.9 });
+    const matBeaconAmber = new THREE.MeshStandardMaterial({
+      color: 0xff9a1a,
+      emissive: 0xff8400,
+      emissiveIntensity: 0.45,
+      roughness: 0.25
+    });
+
+    const rigBaseY = localGroundY(17.5, 12.5);
+    const rigGroup = new THREE.Group();
+    rigGroup.position.set(17.5, rigBaseY, 12.5);
+    this.root.add(rigGroup);
+
+    const addRigPart = (
+      geo: THREE.BufferGeometry,
+      mat: THREE.Material,
+      x: number,
+      y: number,
+      z: number,
+      rx = 0,
+      ry = 0,
+      rz = 0,
+      castShadow = false
+    ): THREE.Mesh => {
+      const m = new THREE.Mesh(geo, mat);
+      m.position.set(x, y, z);
+      if (rx || ry || rz) m.rotation.set(rx, ry, rz);
+      m.castShadow = castShadow;
+      m.receiveShadow = true;
+      rigGroup.add(m);
+      return m;
+    };
+
+    const makeWheelGeos = (r: number, w: number) => ({
+      tire: new THREE.CylinderGeometry(r, r, w, 16),
+      rim: new THREE.CylinderGeometry(r * 0.56, r * 0.56, w + 0.03, 12),
+      hub: new THREE.CylinderGeometry(r * 0.22, r * 0.22, w + 0.07, 10)
+    });
+    const addWheel = (
+      x: number,
+      y: number,
+      z: number,
+      geos: ReturnType<typeof makeWheelGeos>,
+      rimMat: THREE.Material
+    ): void => {
+      addRigPart(geos.tire, matTire, x, y, z, 0, 0, Math.PI / 2, true);
+      addRigPart(geos.rim, rimMat, x, y, z, 0, 0, Math.PI / 2);
+      addRigPart(geos.hub, matGalv, x, y, z, 0, 0, Math.PI / 2);
+    };
+
+    // Tractor chassis, axles & green hood (facing North / -Z)
+    addRigPart(new THREE.BoxGeometry(0.84, 0.28, 3.3), matSteelDark, 0, 0.72, -0.15, 0, 0, 0, true);
+    addRigPart(new THREE.BoxGeometry(1.74, 0.16, 0.22), matSteelDark, 0, 0.58, -1.35);
+    addRigPart(new THREE.CylinderGeometry(0.18, 0.18, 1.95, 10), matSteelDark, 0, 0.86, 0.85, 0, 0, Math.PI / 2);
+    addRigPart(new THREE.BoxGeometry(1.12, 0.84, 1.85), matTractorGreen, 0, 1.32, -1.12, 0, 0, 0, true);
+    addRigPart(new THREE.BoxGeometry(1.04, 0.74, 0.24), matTractorGreen, 0, 1.28, -2.06);
+    addRigPart(new THREE.BoxGeometry(0.84, 0.54, 0.06), matSteelDark, 0, 1.26, -2.17);
+    const headlightGeo = new THREE.BoxGeometry(0.2, 0.14, 0.06);
+    for (const sx of [-0.36, 0.36]) {
+      addRigPart(headlightGeo, this.windowMat, sx, 1.2, -2.18);
+    }
+    // Exhaust stack
+    addRigPart(new THREE.CylinderGeometry(0.055, 0.065, 1.25, 8), matSteelDark, 0.58, 2.02, -0.52);
+    addRigPart(new THREE.CylinderGeometry(0.048, 0.055, 0.22, 8), matSteelDark, 0.62, 2.66, -0.48, 0.25, 0, -0.2);
+
+    // Glazed cab, rear fenders, steps & amber roof beacon
+    addRigPart(new THREE.BoxGeometry(1.42, 1.34, 1.4), matGlassDark, 0, 2.02, 0.42);
+    const pillarGeo = new THREE.BoxGeometry(0.09, 1.4, 0.09);
+    const fenderTopGeo = new THREE.BoxGeometry(0.58, 0.12, 1.42);
+    const fenderDropGeo = new THREE.BoxGeometry(0.58, 0.12, 0.78);
+    const stepGeo = new THREE.BoxGeometry(0.28, 0.07, 0.44);
+    for (const px of [-0.71, 0.71]) {
+      for (const pz of [-0.27, 1.11]) {
+        addRigPart(pillarGeo, matSteelDark, px, 2.02, pz);
+      }
+      addRigPart(fenderTopGeo, matTractorGreen, px > 0 ? 0.96 : -0.96, 1.76, 0.8);
+      addRigPart(fenderDropGeo, matTractorGreen, px > 0 ? 0.96 : -0.96, 1.44, 1.48, 0.65, 0, 0);
+      addRigPart(stepGeo, matGalv, px > 0 ? 0.72 : -0.72, 0.6, -0.12);
+    }
+    addRigPart(new THREE.BoxGeometry(1.62, 0.16, 1.64), matTractorGreen, 0, 2.76, 0.42, 0, 0, 0, true);
+    addRigPart(new THREE.CylinderGeometry(0.09, 0.1, 0.18, 10), matBeaconAmber, 0, 2.93, -0.15);
+
+    // Big rear ribbed tires & smaller front tires with red rims + silver hubs
+    const rearWheelGeos = makeWheelGeos(0.86, 0.54);
+    const frontWheelGeos = makeWheelGeos(0.6, 0.4);
+    for (const sx of [-1, 1]) {
+      addWheel(sx * 0.98, 0.86, 0.85, rearWheelGeos, matRed);
+      addWheel(sx * 0.92, 0.6, -1.35, frontWheelGeos, matRed);
+    }
+
+    // Steel drawbar, parking jack & yellow PTO shaft coupling tractor to TMR wagon
+    addRigPart(new THREE.BoxGeometry(0.24, 0.12, 0.46), matSteelDark, 0, 0.62, 1.62);
+    const drawbarArmGeo = new THREE.BoxGeometry(0.1, 0.12, 1.55);
+    for (const sx of [-1, 1]) {
+      addRigPart(drawbarArmGeo, matSteelDark, sx * 0.32, 0.64, 2.45, 0, sx * -0.2, 0);
+    }
+    addRigPart(new THREE.BoxGeometry(0.08, 0.64, 0.08), matGalv, 0, 0.32, 2.85);
+    addRigPart(new THREE.CylinderGeometry(0.06, 0.06, 1.45, 8), matBucketY, 0, 0.78, 2.45, Math.PI / 2, 0, 0);
+
+    // Coupled Red Vertical-Auger TMR Feed Mixer Wagon (~4.2 m hopper bin)
+    addRigPart(new THREE.BoxGeometry(1.45, 0.22, 4.2), matSteelDark, 0, 0.68, 5.25);
+    const tandemWheelGeos = makeWheelGeos(0.48, 0.36);
+    for (const sx of [-1, 1]) {
+      addWheel(sx * 0.98, 0.48, 4.75, tandemWheelGeos, matGalv);
+      addWheel(sx * 0.98, 0.48, 5.85, tandemWheelGeos, matGalv);
+    }
+    addRigPart(new THREE.BoxGeometry(1.78, 0.84, 3.85), matRed, 0, 1.22, 5.25, 0, 0, 0, true);
+    addRigPart(new THREE.BoxGeometry(2.14, 0.92, 4.2), matRed, 0, 1.98, 5.25, 0, 0, 0, true);
+    addRigPart(new THREE.BoxGeometry(2.24, 0.1, 4.3), matRed, 0, 2.46, 5.25);
+    const ribGeo = new THREE.BoxGeometry(2.22, 0.96, 0.09);
+    for (const rz of [3.85, 4.8, 5.75, 6.7]) {
+      addRigPart(ribGeo, matRed, 0, 1.96, rz);
+    }
+    // Dark interior mixed-ration silage mound & twin vertical auger spires
+    addRigPart(new THREE.BoxGeometry(1.94, 0.24, 3.95), matTmr, 0, 2.38, 5.25);
+    const moundGeo = new THREE.ConeGeometry(0.86, 0.52, 12);
+    const augerGeo = new THREE.CylinderGeometry(0.1, 0.16, 0.55, 8);
+    for (const az of [4.35, 6.15]) {
+      addRigPart(moundGeo, matTmr, 0, 2.66, az);
+      addRigPart(augerGeo, matSteelDark, 0, 2.68, az);
+    }
+    // Side discharge chute & front inspection ladder
+    addRigPart(new THREE.BoxGeometry(0.14, 0.58, 0.88), matSteelDark, -1.02, 1.15, 4.35);
+    addRigPart(new THREE.BoxGeometry(0.64, 0.08, 0.84), matGalv, -1.32, 0.98, 4.35, 0, 0, 0.28);
+    addRigPart(new THREE.BoxGeometry(0.06, 0.34, 0.84), matTire, -1.58, 0.84, 4.35);
+    const railGeo = new THREE.BoxGeometry(0.05, 1.15, 0.05);
+    for (const rx of [0.28, 0.62]) {
+      addRigPart(railGeo, matGalv, rx, 1.9, 3.12);
+    }
+    const rungGeo = new THREE.BoxGeometry(0.36, 0.04, 0.04);
+    for (let r = 0; r < 4; r++) {
+      addRigPart(rungGeo, matGalv, 0.45, 1.48 + r * 0.28, 3.12);
+    }
+
+    // Tight physics colliders around the parked tractor and TMR mixer wagon
+    addCollider(17.5, rigBaseY + 1.5, 12.1, 2.5, 3.0, 4.2);
+    addCollider(17.5, rigBaseY + 1.4, 17.7, 2.35, 2.8, 4.5);
+
+    // 14. INTERIOR GALVANIZED COW DRINKING TROUGHS (6) + SPINNING YELLOW COW BACK-SCRATCHER BRUSHES (2)
+    // Positioned cleanly in the East cubicle walkway (lx = +8.8) and West aisle (lx = -11.4), clear of feed alley.
+    const matWater = new THREE.MeshStandardMaterial({
+      color: 0x3b9ee8,
+      emissive: 0x0b2a45,
+      emissiveIntensity: 0.16,
+      roughness: 0.08,
+      metalness: 0.28
+    });
+    const troughCoords: [number, number][] = [];
+    for (const tx of [-11.4, 8.8]) {
+      for (const tz of [-14, 0, 14]) {
+        troughCoords.push([tx, tz]);
+      }
+    }
+    const nTroughs = troughCoords.length;
+    const trBodyInst = new THREE.InstancedMesh(new THREE.BoxGeometry(0.56, 0.34, 2.0), matGalv, nTroughs);
+    const trRimInst = new THREE.InstancedMesh(new THREE.BoxGeometry(0.62, 0.06, 2.06), matGalv, nTroughs);
+    const trWaterInst = new THREE.InstancedMesh(new THREE.BoxGeometry(0.48, 0.03, 1.88), matWater, nTroughs);
+    const trLegInst = new THREE.InstancedMesh(new THREE.BoxGeometry(0.06, 0.4, 0.06), matSteelDark, nTroughs * 4);
+    let trLegIdx = 0;
+    troughCoords.forEach(([tx, tz], idx) => {
+      dummy.rotation.set(0, 0, 0);
+      dummy.scale.set(1, 1, 1);
+
+      dummy.position.set(tx, 0.56, tz);
+      dummy.updateMatrix();
+      trBodyInst.setMatrixAt(idx, dummy.matrix);
+
+      dummy.position.set(tx, 0.74, tz);
+      dummy.updateMatrix();
+      trRimInst.setMatrixAt(idx, dummy.matrix);
+
+      dummy.position.set(tx, 0.7, tz);
+      dummy.updateMatrix();
+      trWaterInst.setMatrixAt(idx, dummy.matrix);
+
+      for (const lxOff of [-0.22, 0.22]) {
+        for (const lzOff of [-0.82, 0.82]) {
+          dummy.position.set(tx + lxOff, 0.26, tz + lzOff);
+          dummy.updateMatrix();
+          trLegInst.setMatrixAt(trLegIdx++, dummy.matrix);
+        }
+      }
+    });
+    trBodyInst.instanceMatrix.needsUpdate = true;
+    trRimInst.instanceMatrix.needsUpdate = true;
+    trWaterInst.instanceMatrix.needsUpdate = true;
+    trLegInst.instanceMatrix.needsUpdate = true;
+    this.root.add(trBodyInst, trRimInst, trWaterInst, trLegInst);
+
+    // 2 Yellow automated spinning cow back-scratcher brushes along East cubicle passage (lx = +7.4, lz = -6, +10)
+    const bristleMainGeo = new THREE.CylinderGeometry(0.25, 0.25, 0.62, 14);
+    const bristleRibGeo = new THREE.CylinderGeometry(0.29, 0.29, 0.08, 14);
+    for (const bz of [-6, 10]) {
+      const bg = new THREE.Group();
+      bg.position.set(7.4, 0.065, bz);
+      const post = new THREE.Mesh(new THREE.BoxGeometry(0.1, 2.08, 0.1), matGalv);
+      post.position.set(0, 1.04, 0);
+      const arm = new THREE.Mesh(new THREE.BoxGeometry(0.74, 0.09, 0.09), matGalv);
+      arm.position.set(0.32, 1.98, 0);
+      const brace = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.06, 0.06), matSteelDark);
+      brace.position.set(0.22, 1.78, 0);
+      brace.rotation.z = 0.72;
+      bg.add(post, arm, brace);
+
+      const pivot = new THREE.Group();
+      pivot.position.set(0.62, 1.56, 0);
+      pivot.rotation.z = 0.24;
+      const spindle = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.82, 8), matSteelDark);
+      pivot.add(spindle);
+
+      const rotor = new THREE.Group();
+      rotor.add(new THREE.Mesh(bristleMainGeo, matBucketY));
+      for (const ry of [-0.22, 0, 0.22]) {
+        const rib = new THREE.Mesh(bristleRibGeo, matYellow);
+        rib.position.y = ry;
+        rotor.add(rib);
+      }
+      pivot.add(rotor);
+      bg.add(pivot);
+      this.cowBrushes.push(rotor);
+      this.root.add(bg);
+    }
+
+    // 15. STACKED WRAPPED WHITE & MINT-GREEN SILAGE BALES (NW) + HAY SHELTER RACK (EAST) + MINERAL LICK TUBS
+    const matBaleWhite = new THREE.MeshStandardMaterial({ color: 0xf0efe9, roughness: 0.44 });
+    const matBaleMint = new THREE.MeshStandardMaterial({ color: 0xbfe0cb, roughness: 0.46 });
+    const baleGeo = new THREE.CylinderGeometry(0.65, 0.65, 1.24, 16);
+    const nwBaleGroundY = localGroundY(-17.5, -12.0);
+    const baleSpecs: [number, number, boolean][] = [];
+    // 4-3-2 pyramid along lz = -14.025..-9.975 (cradled cleanly along NW farmyard wall)
+    for (let i = 0; i < 4; i++) {
+      baleSpecs.push([nwBaleGroundY + 0.65, -14.025 + i * 1.35, i % 2 === 0]);
+    }
+    for (let i = 0; i < 3; i++) {
+      baleSpecs.push([nwBaleGroundY + 1.76, -13.35 + i * 1.35, i % 2 === 1]);
+    }
+    for (let i = 0; i < 2; i++) {
+      baleSpecs.push([nwBaleGroundY + 2.87, -12.675 + i * 1.35, i % 2 === 0]);
+    }
+    const whiteBales = baleSpecs.filter(([, , w]) => w);
+    const mintBales = baleSpecs.filter(([, , w]) => !w);
+    const whiteInst = new THREE.InstancedMesh(baleGeo, matBaleWhite, whiteBales.length);
+    const mintInst = new THREE.InstancedMesh(baleGeo, matBaleMint, mintBales.length);
+    whiteInst.castShadow = true;
+    whiteInst.receiveShadow = true;
+    mintInst.castShadow = true;
+    mintInst.receiveShadow = true;
+    whiteBales.forEach(([by, bz], idx) => {
+      dummy.position.set(-17.5, by, bz);
+      dummy.rotation.set(0, 0, Math.PI / 2);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      whiteInst.setMatrixAt(idx, dummy.matrix);
+    });
+    mintBales.forEach(([by, bz], idx) => {
+      dummy.position.set(-17.5, by, bz);
+      dummy.rotation.set(0, 0, Math.PI / 2);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      mintInst.setMatrixAt(idx, dummy.matrix);
+    });
+    whiteInst.instanceMatrix.needsUpdate = true;
+    mintInst.instanceMatrix.needsUpdate = true;
+    this.root.add(whiteInst, mintInst);
+    addCollider(-17.5, nwBaleGroundY + 1.75, -12.0, 1.45, 3.5, 5.6);
+
+    // Low wooden shelter rack of 4 round dry golden hay bales near East apron (lx = +17.8, lz = -10..-2)
+    const rackGroundY = localGroundY(17.8, -6.0);
+    for (const rz of [-9.0, -6.0, -3.0]) {
+      addBox(17.05, rackGroundY + 1.16, rz, 0.14, 2.32, 0.14, matTimberDark, 0, 0, 0, true);
+      addBox(18.55, rackGroundY + 1.02, rz, 0.14, 2.04, 0.14, matTimberDark, 0, 0, 0, true);
+    }
+    // Pallet skids + back/side rails + sloped dark metal shed roof
+    for (const sx of [17.45, 18.15]) {
+      addBox(sx, rackGroundY + 0.1, -6.0, 0.14, 0.18, 6.2, matTimberDark);
+    }
+    addBox(18.58, rackGroundY + 0.95, -6.0, 0.06, 0.72, 6.2, matTimberGable);
+    addBox(17.8, rackGroundY + 2.22, -6.0, 2.05, 0.08, 6.7, matRoofOuter, 0, 0, -0.18, true);
+
+    const hayInst = new THREE.InstancedMesh(baleGeo, matStraw, 4);
+    hayInst.castShadow = true;
+    hayInst.receiveShadow = true;
+    for (let i = 0; i < 4; i++) {
+      dummy.position.set(17.8, rackGroundY + 0.84, -8.05 + i * 1.36);
+      dummy.rotation.set(0, 0, Math.PI / 2);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      hayInst.setMatrixAt(i, dummy.matrix);
+    }
+    hayInst.instanceMatrix.needsUpdate = true;
+    this.root.add(hayInst);
+    addCollider(17.8, rackGroundY + 1.25, -6.0, 1.9, 2.5, 6.7);
+
+    // 3 Wooden-stave mineral lick tubs (tucked neatly by NW bale corner & East calf/apron edge)
+    const matLickSalt = new THREE.MeshStandardMaterial({ color: 0xa8583c, roughness: 0.85 });
+    const tubGeo = new THREE.CylinderGeometry(0.34, 0.3, 0.34, 12);
+    const bandGeo = new THREE.CylinderGeometry(0.35, 0.35, 0.05, 12);
+    const saltGeo = new THREE.CylinderGeometry(0.26, 0.26, 0.12, 10);
+    for (const [lx, lz] of [
+      [-15.4, -8.2],
+      [4.8, 31.2],
+      [4.8, 32.15]
+    ]) {
+      const ty = localGroundY(lx, lz);
+      const tub = new THREE.Mesh(tubGeo, matTimberGable);
+      tub.position.set(lx, ty + 0.17, lz);
+      tub.castShadow = true;
+      const band = new THREE.Mesh(bandGeo, matSteelDark);
+      band.position.set(lx, ty + 0.27, lz);
+      const salt = new THREE.Mesh(saltGeo, matLickSalt);
+      salt.position.set(lx, ty + 0.31, lz);
+      this.root.add(tub, band, salt);
+    }
+
+    // 16. WARM BARN ENTRANCE GOOSENECK LAMP SCONCES (NORTH & SOUTH ROLLER-DOOR LINTELS)
+    const matShadeGreen = new THREE.MeshStandardMaterial({ color: 0x1e5c3a, roughness: 0.38, metalness: 0.25 });
+    for (const dir of [-1, 1]) {
+      const lzWall = dir * 29.95;
+      const scGroup = new THREE.Group();
+      scGroup.position.set(FEED_ALLEY_CX, 4.65, lzWall);
+
+      const backplate = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.05, 10), matSteelDark);
+      backplate.rotation.x = Math.PI / 2;
+      const armHoriz = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 0.56, 8), matSteelDark);
+      armHoriz.rotation.x = Math.PI / 2;
+      armHoriz.position.set(0, 0.12, dir * 0.28);
+      const armCurve = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 0.2, 8), matSteelDark);
+      armCurve.position.set(0, 0.06, dir * 0.55);
+      const shade = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.3, 0.22, 12), matShadeGreen);
+      shade.position.set(0, -0.02, dir * 0.55);
+      const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.1, 10, 8), this.sconceBulbMat);
+      bulb.position.set(0, -0.1, dir * 0.55);
+
+      scGroup.add(backplate, armHoriz, armCurve, shade, bulb);
+      this.root.add(scGroup);
+
+      const entLight = new THREE.PointLight(0xffcf88, 0, 18, 1.6);
+      entLight.position.set(FEED_ALLEY_CX, 4.42, lzWall + dir * 0.65);
+      this.root.add(entLight);
+      this.entranceLights.push(entLight);
+    }
   }
 
   public update(dt: number, nightFactor: number): void {
-    // Gently spin the 4 hanging barn ventilation fans!
+    // Gently spin the 4 hanging barn ventilation fans & 2 automated cow brushes!
     const spin = dt * 5.2;
     for (const blade of this.fanBlades) {
       blade.rotation.z += spin;
     }
-    // Automatically switch on overhead barn LED high-bays & warm milk-room windows at dusk/night!
+    const brushSpin = dt * 3.4;
+    for (const brush of this.cowBrushes) {
+      brush.rotation.y += brushSpin;
+    }
+    // Automatically switch on overhead barn LED high-bays, entrance sconces & warm milk-room windows at dusk/night!
     const lightPower = THREE.MathUtils.clamp(nightFactor * 1.4, 0.08, 1.0);
     this.ledMat.emissiveIntensity = 0.25 + lightPower * 2.2;
+    this.sconceBulbMat.emissiveIntensity = 0.35 + lightPower * 2.8;
     this.windowMat.emissiveIntensity = 0.15 + lightPower * 1.8;
     this.curtainMat.emissiveIntensity = 0.1 + (1 - nightFactor * 0.4) * 0.25;
     this.skylightMat.emissiveIntensity = 0.2 + (1 - nightFactor * 0.4) * 0.35;
     const ptIntensity = lightPower > 0.25 ? lightPower * 52 : 0;
     for (const pl of this.interiorLights) {
       pl.intensity = ptIntensity;
+    }
+    const entIntensity = lightPower > 0.2 ? lightPower * 34 : 0;
+    for (const pl of this.entranceLights) {
+      pl.intensity = entIntensity;
     }
   }
 }

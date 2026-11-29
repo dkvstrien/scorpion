@@ -487,31 +487,68 @@ export function createDetailBumpTexture(): THREE.CanvasTexture {
 }
 
 export function createMeadowDetailTexture(): THREE.CanvasTexture {
-  // High-frequency grass-blade, clover & earthy grain detail texture centered around neutral 0.5 (128)
-  // for crisp world-space micro-modulation on terrain down to tire distance!
-  const [c, ctx] = makeCanvas(256, 256);
-  ctx.fillStyle = '#808080';
-  ctx.fillRect(0, 0, 256, 256);
-  for (let i = 0; i < 3600; i++) {
-    const x = Math.random() * 256;
-    const y = Math.random() * 256;
+  // Rich 512x512 3-channel stylized Bavarian ground micro-detail map:
+  // - R channel: organic coarse dappled meadow & clover mottling (centered around 128)
+  // - G channel: crisp fine grass-blade tufts & gravel grain (centered around 128)
+  // - B channel: sparse sunlit clover/wildflower/pebble sparkles (0..255, mostly 0)
+  const [c, ctx] = makeCanvas(512, 512);
+  ctx.fillStyle = 'rgb(128, 128, 0)';
+  ctx.fillRect(0, 0, 512, 512);
+
+  // Deterministic pseudo-random so every build has crisp repeatable meadow detail
+  let s = 133791;
+  const rand = () => {
+    s = (s * 1664525 + 1013904223) >>> 0;
+    return s / 4294967296;
+  };
+
+  // 1. Coarse dappled meadow blotches (drives R channel + soft G variation)
+  for (let i = 0; i < 240; i++) {
+    const x = rand() * 512;
+    const y = rand() * 512;
+    const r = 18 + rand() * 44;
+    const bright = i % 2 === 0;
+    const rv = bright ? 196 : 64;
+    const gv = bright ? 156 : 98;
+    const grad = ctx.createRadialGradient(x, y, 2, x, y, r);
+    grad.addColorStop(0, `rgba(${rv}, ${gv}, 0, 0.28)`);
+    grad.addColorStop(1, `rgba(${rv}, ${gv}, 0, 0)`);
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // 2. Crisp stylized grass-blade tufts & fine clover texture (strong G channel contrast)
+  for (let i = 0; i < 14000; i++) {
+    const x = rand() * 512;
+    const y = rand() * 512;
+    const h = 4 + rand() * 10;
+    const w = 1.4 + rand() * 2.2;
+    const mode = i % 3;
     ctx.fillStyle =
-      i % 3 === 0
-        ? 'rgba(176,184,162,0.42)'
-        : i % 3 === 1
-          ? 'rgba(84,96,76,0.42)'
-          : 'rgba(146,154,132,0.34)';
-    ctx.fillRect(x, y, 2, 5 + Math.random() * 7);
+      mode === 0
+        ? 'rgba(175, 224, 0, 0.44)'
+        : mode === 1
+          ? 'rgba(82, 56, 0, 0.44)'
+          : 'rgba(148, 178, 0, 0.34)';
+    ctx.fillRect(x, y, w, h);
   }
-  // Fine soil & gravel flecks
-  for (let i = 0; i < 900; i++) {
-    const v = i % 2 === 0 ? 105 : 152;
-    ctx.fillStyle = `rgba(${v},${v},${v - 4},0.34)`;
-    ctx.fillRect(Math.random() * 256, Math.random() * 256, 2.5, 2.5);
+
+  // 3. Fine organic soil & clover-flower speckles (B channel highlight mask)
+  for (let i = 0; i < 950; i++) {
+    const x = rand() * 512;
+    const y = rand() * 512;
+    ctx.fillStyle = 'rgba(165, 196, 255, 0.72)';
+    ctx.beginPath();
+    ctx.arc(x, y, 1.3 + rand() * 1.8, 0, Math.PI * 2);
+    ctx.fill();
   }
+
   const tex = new THREE.CanvasTexture(c);
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
+  tex.anisotropy = 4;
   return tex;
 }
 

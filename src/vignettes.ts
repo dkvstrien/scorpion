@@ -1713,4 +1713,10 @@ export class BavarianVignettes {
     signpostMesh.instanceMatrix.needsUpdate = true;
     scene.add(signpostMesh);
   }
+
+  public setSeason(snowAmount: number): void {
+    const showSummerFlora = snowAmount < 0.45;
+    if (this.grassMesh) this.grassMesh.visible = showSummerFlora;
+    if (this.flowerMesh) this.flowerMesh.visible = showSummerFlora;
+  }
 }

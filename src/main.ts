@@ -16,6 +16,8 @@ import {
 } from './tractor';
 import { RealMuensingWorld } from './realWorld';
 import { ExplorerVehicleManager, VehicleMode } from './vehicles';
+import { BavarianWeatherSystem, WeatherPreset } from './weather';
+import { BavarianDiscoveryTracker } from './discoveries';
 import { DEMO_SITE_CENTER, DestructionManager } from './destruction';
 import { TireTrackSystem } from './tracks';
 import { MiniMapMarker, MuensingMiniMap } from './minimap';
@@ -32,6 +34,7 @@ import {
   getSurfaceType,
   initDgm1Heightmap,
   REAL_SPOTS,
+  SEBALD_PIER,
   WATER_LEVEL
 } from './terrain';
 import {
@@ -221,6 +224,8 @@ class ScorpionGame {
   private settings: GameSettings = loadSettings();
   private mode: GameMode = 'farm';
   private timeOfDay: TimeOfDay = 'afternoon';
+  private weather!: BavarianWeatherSystem;
+  private discoveries = new BavarianDiscoveryTracker();
   private activeContractId: ContractId = 'yard_shift';
   private career: CareerStats = loadCareer();
   private damagedCount = 0;
@@ -254,6 +259,9 @@ class ScorpionGame {
   private pickFarmBtn = document.getElementById('pick-farm')!;
   private pickFreeplayBtn = document.getElementById('pick-freeplay')!;
   private btnMode = document.getElementById('btn-mode')!;
+  private btnWeather = document.getElementById('btn-weather')!;
+  private btnPauseWeather = document.getElementById('btn-pause-weather')!;
+  private discoveryBadgeEl = document.getElementById('discovery-count-badge')!;
   private btnTime = document.getElementById('btn-time')!;
   private btnLights = document.getElementById('btn-lights')!;
   private btnToggleHud = document.getElementById('btn-toggle-hud')!;
@@ -403,6 +411,8 @@ class ScorpionGame {
     });
     this.vehicles = new ExplorerVehicleManager(this.scene);
     this.vehicles.setBuildingObstacles(this.realWorld.buildingObbs);
+    this.weather = new BavarianWeatherSystem(this.scene);
+    this.refreshDiscoveryUI();
 
     let lastBreakToastAt = 0;
     this.destruction = new DestructionManager(this.scene, this.world, propMat, {
@@ -1060,34 +1070,91 @@ class ScorpionGame {
     };
 
     const cfg = configs[tod];
-    this.scene.background = new THREE.Color(cfg.sky);
-    this.scene.fog = new THREE.Fog(cfg.fog, cfg.fogNear, cfg.fogFar);
-    this.sunLight.color.setHex(cfg.sunCol);
-    this.sunLight.intensity = cfg.sunInt;
+    const wx = this.weather ? this.weather.getAtmosphere() : null;
+    const skyCol = new THREE.Color(cfg.sky);
+    const fogCol = new THREE.Color(cfg.fog);
+    const sunCol = new THREE.Color(cfg.sunCol);
+    let fogNear = cfg.fogNear;
+    let fogFar = cfg.fogFar;
+    let sunInt = cfg.sunInt;
+    let hemiInt = cfg.hemiInt;
+    let nightAmt = cfg.nightAmt;
+
+    if (wx) {
+      if (wx.skyMixAmt > 0) skyCol.lerp(new THREE.Color(wx.skyMixHex), wx.skyMixAmt);
+      if (wx.fogMixAmt > 0) fogCol.lerp(new THREE.Color(wx.fogMixHex), wx.fogMixAmt);
+      fogNear *= wx.fogNearScale;
+      fogFar *= wx.fogFarScale;
+      sunInt *= wx.sunIntensityScale;
+      sunCol.multiply(new THREE.Color(wx.sunTintHex));
+      hemiInt *= wx.hemiIntensityScale;
+      nightAmt = Math.min(1.0, nightAmt + wx.nightBoost);
+    }
+
+    this.scene.background = skyCol;
+    this.scene.fog = new THREE.Fog(fogCol.getHex(), fogNear, fogFar);
+    this.sunLight.color.copy(sunCol);
+    this.sunLight.intensity = sunInt;
     this.hemiLight.color.setHex(cfg.hemiSky);
-    this.hemiLight.intensity = cfg.hemiInt;
+    this.hemiLight.intensity = hemiInt;
     if (this.skyDomeMat) {
-      this.skyDomeMat.uniforms.uTopColor.value.setHex(
+      const topC = new THREE.Color(
         tod === 'afternoon' ? 0x3f7ec2 : tod === 'sunset' ? 0x2c4476 : tod === 'dusk' ? 0x15284a : 0x7da8c7
       );
-      this.skyDomeMat.uniforms.uMidColor.value.setHex(
+      const midC = new THREE.Color(
         tod === 'afternoon' ? 0x86bce6 : tod === 'sunset' ? 0xd97d6c : tod === 'dusk' ? 0x29436e : 0xb9d4e4
       );
-      this.skyDomeMat.uniforms.uHorizonColor.value.setHex(
-        tod === 'sunset' ? 0xf6b36b : cfg.fog
-      );
-      this.skyDomeMat.uniforms.uSunColor.value.setHex(cfg.sunCol);
+      const horC = new THREE.Color(tod === 'sunset' ? 0xf6b36b : cfg.fog);
+      if (wx && wx.skyMixAmt > 0) {
+        const mixC = new THREE.Color(wx.skyMixHex);
+        topC.lerp(mixC, wx.skyMixAmt);
+        midC.lerp(mixC, wx.skyMixAmt);
+        horC.lerp(new THREE.Color(wx.fogMixHex), wx.fogMixAmt);
+      }
+      this.skyDomeMat.uniforms.uTopColor.value.copy(topC);
+      this.skyDomeMat.uniforms.uMidColor.value.copy(midC);
+      this.skyDomeMat.uniforms.uHorizonColor.value.copy(horC);
+      this.skyDomeMat.uniforms.uSunColor.value.copy(sunCol);
       this.skyDomeMat.uniforms.uSunDir.value.set(cfg.sunOff[0], cfg.sunOff[1], cfg.sunOff[2]).normalize();
     }
     if (this.cloudMat) {
-      this.cloudMat.color.setHex(
+      const cCol = new THREE.Color(
         tod === 'sunset' ? 0xffd2b0 : tod === 'dusk' ? 0x3b4d6b : tod === 'morning' ? 0xf5f8fa : 0xf7f9fb
       );
+      if (wx && wx.preset === 'rain') cCol.lerp(new THREE.Color(0x52606e), 0.72);
+      else if (wx && wx.preset === 'winter') cCol.lerp(new THREE.Color(0xe6eef6), 0.55);
+      this.cloudMat.color.copy(cCol);
     }
-    this.realWorld.setNightMode(cfg.nightAmt);
-    this.vehicles.setNightMode(cfg.nightAmt);
-    this.setWorkLights(cfg.autoLights);
+    if (wx) {
+      this.farm.setTerrainSeason(wx.snowAmount, wx.autumnAmount, wx.wetness);
+      this.realWorld.canopy?.setSeason(wx.snowAmount, wx.autumnAmount);
+      this.realWorld.vignettes?.setSeason(wx.snowAmount);
+      this.btnWeather.textContent = wx.label;
+      this.btnPauseWeather.textContent = wx.label;
+    }
+    this.realWorld.setNightMode(nightAmt);
+    this.vehicles.setNightMode(nightAmt);
+    this.setWorkLights(cfg.autoLights || (wx !== null && wx.preset === 'rain'));
     this.btnTime.textContent = cfg.label;
+  }
+
+  private applyWeatherPreset(preset: WeatherPreset, showFeedback = true): void {
+    const wx = this.weather.setPreset(preset);
+    this.applyTimeOfDay(this.timeOfDay);
+    if (showFeedback) {
+      this.showToast(`Season & Weather: ${wx.label}`);
+    }
+  }
+
+  private cycleWeatherPreset(): void {
+    const wx = this.weather.cyclePreset();
+    this.applyTimeOfDay(this.timeOfDay);
+    this.showToast(`Season & Weather: ${wx.label}`);
+  }
+
+  private refreshDiscoveryUI(): void {
+    const { found, total } = this.discoveries.getCount();
+    this.discoveryBadgeEl.textContent = `★ ${found}/${total}`;
   }
 
   private cycleTimeOfDay(): void {
@@ -1239,6 +1306,8 @@ class ScorpionGame {
     this.pickFarmBtn.addEventListener('click', () => this.setMode('farm'));
     this.pickFreeplayBtn.addEventListener('click', () => this.setMode('freeplay'));
     this.btnMode.addEventListener('click', () => this.setMode(this.mode === 'farm' ? 'freeplay' : 'farm'));
+    this.btnWeather.addEventListener('click', () => this.cycleWeatherPreset());
+    this.btnPauseWeather.addEventListener('click', () => this.cycleWeatherPreset());
     this.btnTime.addEventListener('click', () => this.cycleTimeOfDay());
     this.btnLights.addEventListener('click', () => this.setWorkLights(!this.tractor.workLightsOn));
     this.contractSelect.addEventListener('change', () => {
@@ -1455,6 +1524,8 @@ class ScorpionGame {
         this.cycleSteerUI();
       } else if (e.code === kb.camera) {
         this.cycleCamera();
+      } else if (e.code === 'KeyY') {
+        this.cycleWeatherPreset();
       } else if (e.code === kb.hideHud || e.code === 'F1') {
         e.preventDefault();
         this.toggleHudVisibility();
@@ -2092,6 +2163,26 @@ class ScorpionGame {
 
     const tipPos = this.tractor.getHoldWorldPos();
     let promptMsg = '';
+    if (this.vehicles.mode !== 'scorpion') {
+      this.grabHighlightRing.visible = false;
+      const activePos = this.vehicles.getActivePosition(this.tractor.position);
+      if (this.vehicles.mode === 'foot') {
+        const dScorp = Math.hypot(activePos.x - this.tractor.position.x, activePos.z - this.tractor.position.z);
+        const dPier = Math.hypot(activePos.x - SEBALD_PIER.westX, activePos.z - SEBALD_PIER.z);
+        if (dScorp < 8.0) {
+          promptMsg = 'Press [1] to climb back into the CLAAS Scorpion 741';
+        } else if (dPier < 28 || activePos.x < getShorelineX(activePos.z) + 12) {
+          promptMsg = 'Press [5] to board the Starnberger See Motorboat';
+        }
+      }
+      if (promptMsg) {
+        this.interactPrompt.textContent = promptMsg;
+        this.interactPrompt.classList.remove('hidden');
+      } else {
+        this.interactPrompt.classList.add('hidden');
+      }
+      return;
+    }
     for (const d of this.tractor.droppedAttachments) {
       if (d.pos.distanceTo(tipPos) < 3.4 || d.pos.distanceTo(this.tractor.position) < 4.4) {
         promptMsg = `Press [T] to re-couple ${TOOL_META[d.type].name}`;
@@ -2638,6 +2729,17 @@ class ScorpionGame {
       this.tractor.getTipSpeed()
     );
     this.particles.update(dt);
+    this.weather.update(dt, this.elapsed, activePos);
+
+    if (this.started) {
+      const foundSpot = this.discoveries.checkPosition(activePos.x, activePos.z);
+      if (foundSpot) {
+        const { found, total } = this.discoveries.getCount();
+        this.refreshDiscoveryUI();
+        this.audio.playBikeBell();
+        this.showToast(`★ Discovered (${found}/${total}): ${foundSpot.title} — ${foundSpot.subtitle}`, 'trick');
+      }
+    }
 
     if (this.farm.lakeWaterMesh) {
       this.farm.lakeWaterMesh.position.y = WATER_LEVEL + Math.sin(this.elapsed * 1.2) * 0.05;
@@ -2718,6 +2820,7 @@ class ScorpionGame {
         return true;
       },
       setTime: (tod: TimeOfDay) => this.applyTimeOfDay(tod),
+      setWeather: (preset: WeatherPreset) => this.applyWeatherPreset(preset, false),
       setVehicle: (m: VehicleMode) => this.switchVehicleMode(m, false),
       selectContract: (id: ContractId) => this.selectContract(id, true),
       listContracts: () => BAVARIAN_CONTRACTS.map((c) => ({ id: c.id, title: c.title, village: c.village, payout: c.payoutEUR })),

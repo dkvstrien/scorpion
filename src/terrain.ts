@@ -464,6 +464,7 @@ export interface TerrainBuildResult {
   mesh: THREE.Group;
   body: CANNON.Body;
   waterMesh: THREE.Mesh;
+  setSeason: (snowAmount: number, autumnAmount: number, wetness: number) => void;
 }
 
 /**
@@ -499,6 +500,14 @@ export function buildRealMuensingTerrain(
   const segX = 160;
   const segZ = 122;
 
+  // Shared reactive season uniforms updated instantaneously when toggling Summer / Autumn / Rain / Winter!
+  const seasonUniforms = {
+    uSnow: { value: 0 },
+    uAutumn: { value: 0 },
+    uWet: { value: 0 }
+  };
+  const terrainMats: THREE.MeshStandardMaterial[] = [];
+
   for (const q of quads) {
     const cx = (q.minX + q.maxX) * 0.5;
     const cz = (q.minZ + q.maxZ) * 0.5;
@@ -525,30 +534,60 @@ export function buildRealMuensingTerrain(
       roughness: 0.94,
       metalness: 0.01,
       bumpMap: detailBump,
-      bumpScale: 0.24
+      bumpScale: 0.28
     });
-    // Crisp world-space grass/gravel micro-detail shader so terrain reads sharp right down to the tires (zero blurry smears!)
+    terrainMats.push(mat);
+    // Crisp world-space stylized grass/clover/mottle micro-detail + live Autumn & Winter Snow transformation!
     mat.onBeforeCompile = (shader) => {
       shader.uniforms.uDetailTex = { value: meadowTex };
+      shader.uniforms.uSnow = seasonUniforms.uSnow;
+      shader.uniforms.uAutumn = seasonUniforms.uAutumn;
+      shader.uniforms.uWet = seasonUniforms.uWet;
       shader.vertexShader =
-        'varying vec3 vTerrainWorldPos;\n' +
+        'varying vec3 vTerrainWorldPos;\nvarying float vTerrainSlopeY;\n' +
         shader.vertexShader.replace(
           '#include <begin_vertex>',
-          '#include <begin_vertex>\nvTerrainWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;'
+          '#include <begin_vertex>\nvTerrainWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvTerrainSlopeY = normal.y;'
         );
       shader.fragmentShader =
-        'uniform sampler2D uDetailTex;\nvarying vec3 vTerrainWorldPos;\n' +
+        'uniform sampler2D uDetailTex;\nuniform float uSnow;\nuniform float uAutumn;\nuniform float uWet;\nvarying vec3 vTerrainWorldPos;\nvarying float vTerrainSlopeY;\n' +
         shader.fragmentShader.replace(
           '#include <map_fragment>',
           `#include <map_fragment>
-          float dFine = texture2D(uDetailTex, vTerrainWorldPos.xz * 0.14).g - 0.5;
-          float dCoarse = texture2D(uDetailTex, vTerrainWorldPos.xz * 0.032).r - 0.5;
+          vec3 dNear = texture2D(uDetailTex, vTerrainWorldPos.xz * 0.16).rgb;
+          vec3 dMid = texture2D(uDetailTex, vTerrainWorldPos.xz * 0.042 + vec2(0.37, 0.19)).rgb;
+          vec3 dFar = texture2D(uDetailTex, vTerrainWorldPos.xz * 0.011 + vec2(0.71, 0.53)).rgb;
           float camDist = distance(cameraPosition, vTerrainWorldPos);
-          float detailFade = 1.0 - smoothstep(45.0, 260.0, camDist);
-          diffuseColor.rgb *= (1.0 + (dFine * 0.34 + dCoarse * 0.20) * (0.35 + 0.65 * detailFade));`
+          float nearFade = 1.0 - smoothstep(32.0, 210.0, camDist);
+          float isGrass = smoothstep(0.02, 0.14, diffuseColor.g - max(diffuseColor.r, diffuseColor.b));
+
+          // Multi-scale painterly grass blades + dappled clover patches (stronger on meadows, subtle on paths)
+          float fineMod = (dNear.g - 0.5) * 0.44 * nearFade;
+          float patchMod = (dMid.r - 0.5) * 0.28 + (dFar.r - 0.5) * 0.22;
+          diffuseColor.rgb *= (1.0 + fineMod + patchMod * (0.45 + 0.55 * isGrass));
+          // Subtle warm sunlit clover & daisy flecks up close on meadows!
+          float flowerMask = smoothstep(0.55, 0.92, dNear.b) * isGrass * nearFade;
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.95, 0.91, 0.52), flowerMask * 0.32 * (1.0 - uSnow));
+
+          // Golden Bavarian Autumn shift (warm amber/russet pasture glow)
+          if (uAutumn > 0.01) {
+            vec3 autTint = vec3(diffuseColor.r * 1.18 + 0.04, diffuseColor.g * 0.92, diffuseColor.b * 0.68);
+            diffuseColor.rgb = mix(diffuseColor.rgb, autTint, uAutumn * (0.45 + 0.55 * isGrass));
+          }
+          // Alpine Rain richness (damp deepened meadows & darker wet earth)
+          if (uWet > 0.01) {
+            diffuseColor.rgb *= (1.0 - uWet * 0.16);
+          }
+          // Bavarian Winter snow cover (sparkling white snow blanket on hills/pastures, lightly dusted steep edges!)
+          if (uSnow > 0.01) {
+            float snowPatch = smoothstep(0.28, 0.72, dMid.r * 0.55 + dFar.r * 0.45 + (vTerrainSlopeY - 0.78) * 1.8);
+            float snowAmt = uSnow * mix(0.62, 0.94, snowPatch);
+            vec3 snowCol = vec3(0.86, 0.90, 0.96) * (0.94 + 0.12 * dNear.g);
+            diffuseColor.rgb = mix(diffuseColor.rgb, snowCol, snowAmt);
+          }`
         );
     };
-    mat.customProgramCacheKey = () => 'bavaria-terrain-detail-v1';
+    mat.customProgramCacheKey = () => 'bavaria-terrain-detail-v2';
 
     const mesh = new THREE.Mesh(geo, mat);
     mesh.position.set(cx, 0, cz);
@@ -725,5 +764,15 @@ export function buildRealMuensingTerrain(
     })
   );
 
-  return { mesh: group, body, waterMesh };
+  const setSeason = (snowAmount: number, autumnAmount: number, wetness: number): void => {
+    seasonUniforms.uSnow.value = snowAmount;
+    seasonUniforms.uAutumn.value = autumnAmount;
+    seasonUniforms.uWet.value = wetness;
+    const rough = wetness > 0.2 ? 0.62 : snowAmount > 0.2 ? 0.84 : 0.94;
+    for (const m of terrainMats) {
+      m.roughness = rough;
+    }
+  };
+
+  return { mesh: group, body, waterMesh, setSeason };
 }
