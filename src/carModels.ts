@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeStaticMeshes } from './meshMerge';
 
 /**
  * Car kit: distinct, generic (unbranded) vehicle shapes built from side profiles.
@@ -454,5 +455,7 @@ export function buildCarModel(kind: CarModelKind, paintHex: number, shared: CarS
   root.traverse((o) => {
     if ((o as THREE.Mesh).isMesh && (o as THREE.Mesh).material !== glassMat()) (o as THREE.Mesh).castShadow = true;
   });
+  // Bake fixed parts per material (wheels stay separate groups so they still spin): ~45 meshes -> ~12
+  mergeStaticMeshes(root);
   return { root, wheels, wheelRadius: sp.wheelR, length: sp.len };
 }
