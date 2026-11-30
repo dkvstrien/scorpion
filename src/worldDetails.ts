@@ -13,6 +13,7 @@ import { createBarnWoodTexture, createDeutschePostTexture, createHayTexture } fr
 import { buildFences, type FenceRun, type FenceStyle } from './fences';
 import { buildBirchGeometry, buildBroadleafGeometry, buildBushGeometry, buildSpruceGeometry, createFoliageMaterial } from './treeKit';
 import { applyFoliageSeason } from './treeKit'; // Nature workstream
+import { registerPastureCow } from './cattle'; // Nature workstream
 
 function makeMergedGeometry(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
   const nonIndexed = parts.map((p) => (p.index ? p.toNonIndexed() : p));
@@ -1539,11 +1540,8 @@ export function buildBavarianWorldDetails(scene: THREE.Scene): void {
       const cx = p.x + Math.cos(ang) * dist;
       const cz = p.z + Math.sin(ang) * dist;
       if (distToPavedRoad(cx, cz) < 8.5) continue;
-      const cy = getTerrainHeight(cx, cz);
-      const cow = makeFleckviehCow(pi * 7 + c);
-      cow.position.set(cx, cy - 0.04, cz);
-      cow.rotation.y = ang + 1.2;
-      scene.add(cow);
+      // Nature workstream: cows are animated, instanced Fleckvieh in src/cattle.ts (was makeFleckviehCow groups)
+      registerPastureCow(cx, cz, ang + 1.2, p.x, p.z);
     }
   });
 

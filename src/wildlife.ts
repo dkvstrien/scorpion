@@ -8,6 +8,8 @@ import {
   REAL_SPOTS,
   OSM_DATA
 } from './terrain';
+import { FleckviehHerd, PASTURE_COW_SPOTS } from './cattle'; // Nature workstream
+import { NatureFx } from './natureFx'; // Nature workstream
 
 /**
  * Stylized Cozy Bavarian Wildlife & Animal System for OpenWorld Scorpion Simulator.
@@ -907,6 +909,9 @@ export class BavarianWildlife {
   // Reusable scratch objects (zero per-frame allocations)
   private readonly dummy = new THREE.Object3D();
   private readonly headDummy = new THREE.Object3D();
+  // Nature workstream: instanced Fleckvieh herd (built lazily once worldDetails has registered the pastures)
+  private herd: FleckviehHerd | null = null;
+  private readonly natureFx: NatureFx;
 
   constructor(scene: THREE.Scene) {
     this.root.name = 'BavarianWildlife';
@@ -920,6 +925,7 @@ export class BavarianWildlife {
     this.initSkyBirds();
 
     scene.add(this.root);
+    this.natureFx = new NatureFx(scene);
 
     // Initial grounding pass
     this.update(0, 0, new THREE.Vector3(FARM_YARD_CENTER.x, 0, FARM_YARD_CENTER.z));
@@ -1310,6 +1316,11 @@ export class BavarianWildlife {
     this.updateLakeBirds(elapsed);
     this.updateDeer(stepDt, elapsed, playerPos);
     this.updateSkyBirds(elapsed);
+    if (!this.herd && PASTURE_COW_SPOTS.length > 0) {
+      this.herd = new FleckviehHerd(this.root, PASTURE_COW_SPOTS, (x, z) => this.guard.isValidLandSpot(x, z, 7.5, 3.5));
+    }
+    this.herd?.update(stepDt, elapsed, playerPos);
+    this.natureFx.update(stepDt, elapsed, playerPos);
   }
 
   private updateSheep(dt: number, elapsed: number, playerPos: THREE.Vector3): void {

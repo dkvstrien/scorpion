@@ -229,7 +229,8 @@ function grassMaterial(sway: number, flower = false): THREE.MeshStandardMaterial
             #endif
             float gwDand = step(fract(sin(gwFp.x * 0.731 + gwFp.y * 1.37) * 4375.85), 0.62) * uSpring;
             float gwPetal = step(0.3, position.y) * step(0.5, color.r);
-            vColor.rgb = mix(vColor.rgb, vec3(1.0, 0.72, 0.02), gwDand * gwPetal);`
+            vColor.rgb = mix(vColor.rgb, vec3(1.0, 0.72, 0.02), gwDand * gwPetal);
+            vColor.rgb *= mix(vec3(1.0), uSeason, 0.5);`
             : '#include <color_vertex>\n  vColor.rgb *= uSeason;'
         );
   };
