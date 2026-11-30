@@ -38,7 +38,7 @@ import {
   createVillageAsphaltTexture
 } from './textures';
 import { buildBavarianWorldDetails } from './worldDetails';
-import { bakeStaticChunks, markDynamicMaterial } from './meshMerge'; // perf workstream
+import { bakeStaticChunks, markDynamicMaterial, mergeStaticMeshes, registerMovingCull } from './meshMerge'; // perf workstream
 
 export interface DynamicVillageObj {
   id: number;
@@ -1222,6 +1222,10 @@ export class RealMuensingWorld {
     this.buildInteractivePropsAndCars();
     this.buildDestructibleTreesAndLamps();
     this.buildPedestrians();
+    // perf workstream: bake each villager's static parts (limbs keep swinging) and hide far walkers/cars
+    for (const p of this.pedestrians) mergeStaticMeshes(p.group, [p.leftLeg, p.rightLeg, p.leftArm, p.rightArm], { colourBake: true });
+    registerMovingCull(this.pedestrians.map((p) => p.group), 300);
+    registerMovingCull((this.traffic as unknown as { vehicles: { root: THREE.Object3D }[] }).vehicles.map((v) => v.root), 480);
   }
 
   public setNightMode(nightAmount: number): void {

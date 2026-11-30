@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import * as CANNON from 'cannon-es';
 import { DAIRY_BARN_CENTER, DAIRY_BARN_Y, getTerrainHeight } from './terrain';
+import { mergeStaticMeshes } from './meshMerge';
 
 /**
  * 1:1 Survey-Accurate, Drive-Through Weipertshausen Freestall Dairy Barn
@@ -1060,6 +1061,10 @@ export class WeipertshausenDairyBarn {
       this.root.add(entLight);
       this.entranceLights.push(entLight);
     }
+
+    // Perf: bake the barn's ~340 static meshes into a few dozen draw calls. Fan rotors and cow brushes spin,
+    // so they are kept as their own groups; emissive window/LED materials keep their identity (night glow).
+    mergeStaticMeshes(this.root, [...this.fanBlades, ...this.cowBrushes], { colourBake: true, flatten: true });
   }
 
   public update(dt: number, nightFactor: number): void {

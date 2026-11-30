@@ -217,7 +217,7 @@ export function buildBavarianWorldDetails(scene: THREE.Scene): void {
   // hay huts, cows, shrines, bus stops... were ~1,300 draw calls) with far cells distance-culled.
   const first = scene.children.length;
   buildWorldDetailsInner(scene);
-  bakeStaticChunks(scene, scene.children.slice(first), { name: 'worldDetailsBaked' });
+  bakeStaticChunks(scene, scene.children.slice(first), { name: 'worldDetailsBaked', cellSize: 400, smallDist: 420 });
 }
 
 function buildWorldDetailsInner(scene: THREE.Scene): void {

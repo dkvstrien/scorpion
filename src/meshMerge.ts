@@ -338,6 +338,11 @@ function partsOf(
 export interface MergeOptions {
   /** share one vertex-coloured material between plain materials that only differ in colour (default false) */
   colourBake?: boolean;
+  /**
+   * Also bake meshes of unnamed sub-groups into their ancestor (default false). Only for models whose groups
+   * never move after building: animated groups must then be passed in `keep` (they are merged on their own).
+   */
+  flatten?: boolean;
 }
 
 /**
@@ -355,15 +360,38 @@ export function mergeStaticMeshes(
   root.traverse((o) => parents.push(o));
   let removed = 0;
 
+  const absorbed = new Set<THREE.Object3D>();
+  const isFlattenable = (o: THREE.Object3D): boolean =>
+    !!opts.flatten &&
+    !(o as THREE.Mesh).isMesh &&
+    (o.type === 'Group' || o.type === 'Object3D') &&
+    !keepSet.has(o) &&
+    !o.name &&
+    o.visible &&
+    o.onBeforeRender === defaultOnBeforeRender;
+
   for (const parent of parents) {
+    if (absorbed.has(parent)) continue;
     const buckets = new Map<string, Bucket>();
     const merged: THREE.Mesh[] = [];
     let drawsBefore = 0;
-    for (const c of parent.children) {
-      const m = c as THREE.Mesh;
+    // direct children, plus (flatten) the meshes of static unnamed sub-groups with their relative matrix
+    const cands: { m: THREE.Mesh; matrix: THREE.Matrix4 }[] = [];
+    const gather = (node: THREE.Object3D, acc: THREE.Matrix4 | null): void => {
+      for (const c of node.children) {
+        c.updateMatrix();
+        const rel = acc ? acc.clone().multiply(c.matrix) : c.matrix.clone();
+        if ((c as THREE.Mesh).isMesh) cands.push({ m: c as THREE.Mesh, matrix: rel });
+        else if (isFlattenable(c)) {
+          absorbed.add(c);
+          gather(c, rel);
+        }
+      }
+    };
+    gather(parent, null);
+    for (const { m, matrix } of cands) {
       if (!isMergeableMesh(m, keepSet)) continue;
-      m.updateMatrix();
-      const parts = partsOf(m, m.matrix.clone(), !!opts.colourBake);
+      const parts = partsOf(m, matrix, !!opts.colourBake);
       if (!parts) continue;
       merged.push(m);
       drawsBefore += parts.length;
@@ -399,7 +427,7 @@ export function mergeStaticMeshes(
       out.frustumCulled = b.sources[0].frustumCulled;
       parent.add(out);
     }
-    for (const m of merged) parent.remove(m);
+    for (const m of merged) m.parent?.remove(m);
     removed += merged.length - buckets.size;
   }
   return removed;
@@ -434,10 +462,28 @@ export function updateStaticCulling(camPos: THREE.Vector3): void {
     const limit = c.obj.visible ? c.maxDist * 1.06 : c.maxDist;
     c.obj.visible = d < limit;
   }
+  for (const c of movingCull) {
+    const d = Math.hypot(c.obj.position.x - camPos.x, c.obj.position.z - camPos.z);
+    const limit = c.obj.visible ? c.maxDist * 1.06 : c.maxDist;
+    c.obj.visible = d < limit;
+  }
+}
+
+const movingCull: { obj: THREE.Object3D; maxDist: number }[] = [];
+/**
+ * Distance-cull objects that move (cars, walkers). Each must be a direct child of the scene (its `position` is
+ * its world position) whose `visible` flag no other code drives.
+ */
+export function registerMovingCull(objs: Iterable<THREE.Object3D>, maxDist: number): void {
+  for (const obj of objs) movingCull.push({ obj, maxDist });
 }
 
 /** Register any object (e.g. a group of small props) for throttled distance culling. */
-export function registerDistanceCull(obj: THREE.Object3D, maxDist: number): void {
+export function registerDistanceCull(obj: THREE.Object3D, maxDist: number, at?: { x: number; z: number; r: number }): void {
+  if (at) {
+    cullChunks.push({ obj, x: at.x, z: at.z, r: at.r, maxDist });
+    return;
+  }
   const box = new THREE.Box3().setFromObject(obj);
   if (box.isEmpty()) return;
   const c = box.getCenter(new THREE.Vector3());

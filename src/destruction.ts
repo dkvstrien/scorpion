@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeStaticMeshes, registerDistanceCull } from './meshMerge';
 import * as CANNON from 'cannon-es';
 import { FARM_YARD_CENTER, getTerrainHeight, REAL_SPOTS } from './terrain';
 import {
@@ -151,7 +152,13 @@ export class DestructionManager {
     const gy = getTerrainHeight(x, z) + yOffset;
     mesh.position.set(x, gy, z);
     mesh.rotation.y = rotY;
-    this.scene.add(mesh);
+    // Perf: bake each breakable's parts into a few draw calls, and hide small ones far from the camera. The
+    // cull toggles a wrapper group, so the item's own `visible` (broken/restored) is never overridden.
+    mergeStaticMeshes(mesh, [], { colourBake: true, flatten: true });
+    const holder = new THREE.Group();
+    holder.add(mesh);
+    this.scene.add(holder);
+    registerDistanceCull(holder, isDemoSite ? 600 : 320, { x, z, r: radius });
     const item: BreakableItem = {
       id: this.nextId++,
       kind,

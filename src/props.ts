@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import * as CANNON from 'cannon-es';
+import { mergeStaticMeshes } from './meshMerge';
 import {
   createBarrelTexture,
   createCrateTexture,
@@ -487,6 +488,9 @@ export class PropManager {
     });
 
     this.world.addBody(body);
+    // Perf: bake each prop's parts into a few draw calls. Wrapped silage swaps every material when popped, so it
+    // stays as built; the named crateBox (re-textured when smashed) is kept automatically.
+    if (!isWrappedSilage) mergeStaticMeshes(mesh, [], { colourBake: true, flatten: true });
     this.scene.add(mesh);
     this.props.push(prop);
     return prop;
