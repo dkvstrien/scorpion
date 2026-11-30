@@ -1066,6 +1066,11 @@ export class FarmAudio {
     this.rainGain = gain;
   }
 
+  // [quill/eggs] Raw output for the Easter-egg synth voices (moo, stork clatter). Null until audio has started.
+  public getSynthOutput(): { ctx: AudioContext; out: GainNode } | null {
+    return this.started && this.ctx && this.master && this.enabled ? { ctx: this.ctx, out: this.master } : null;
+  }
+
   /** Warm, cozy 4-note ascending celesta/harp chime for landmark discoveries. */
   public playDiscoveryChime(): void {
     if (!this.started || !this.ctx || !this.master || !this.enabled) return;

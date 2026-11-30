@@ -13,6 +13,139 @@ export interface DiscoverySpot {
 }
 
 const STORAGE_KEY = 'scorpion_discoveries_v1';
+const SECRETS_STORAGE_KEY = 'scorpion_secrets_v1';
+
+/** Number of collectible garden gnomes hidden in village gardens (see src/easterEggs.ts). */
+export const GNOME_COUNT = 8;
+
+/**
+ * Hidden Easter eggs ("secrets"). Unlike landmarks they never show on the minimap and are only found when their
+ * condition is met (time of day, season, vehicle, or simply looking at them). src/easterEggs.ts owns the 3D side.
+ */
+export interface SecretDef {
+  id: string;
+  title: string;
+  /** Shown in the journal once found. */
+  subtitle: string;
+  /** Riddle-like clue shown while still undiscovered. */
+  hint: string;
+  icon: string;
+}
+
+export const SECRET_DEFS: SecretDef[] = [
+  {
+    id: 'wolpertinger',
+    title: 'The Wolpertinger',
+    subtitle: 'Horned, winged, fanged: the mythical Bavarian rabbit really does come out at blue hour',
+    hint: 'At blue hour, keep an eye on the woodland edge west of Wimpasing…',
+    icon: '🐇'
+  },
+  {
+    id: 'golden_mass',
+    title: 'The Golden Maß',
+    subtitle: 'A gleaming golden beer stein, left on an Ammerland rooftop after a very good evening',
+    hint: 'Something glints gold on the rooftops of Ammerland. Look up!',
+    icon: '🍺'
+  },
+  {
+    id: 'gnomes',
+    title: 'Gartenzwerg Collection',
+    subtitle: 'Garden gnomes keeping watch in village gardens across the Ostufer',
+    hint: 'Little red hats peek out of gardens in every village…',
+    icon: '🧙'
+  },
+  {
+    id: 'bottle',
+    title: 'Message in a Bottle',
+    subtitle: '“Whoever finds this: watch the sun go down from the lake shore tonight. Servus!”',
+    hint: 'Walk the Ammerland shoreline. Something bobs where the waves end…',
+    icon: '🍾'
+  },
+  {
+    id: 'storks',
+    title: 'Storks on the Chimney',
+    subtitle: 'A pair of white storks clattering their bills on a Münsing chimney, one circling overhead',
+    hint: 'Above the Münsing rooftops, someone has built a very big nest…',
+    icon: '🪺'
+  },
+  {
+    id: 'cat',
+    title: 'Sunbathing Cat',
+    subtitle: 'A ginger cat curled up asleep on a warm stone wall. Do not disturb.',
+    hint: 'On a dry day, a warm stone wall near Wimpasing has a sleepy guest…',
+    icon: '🐈'
+  },
+  {
+    id: 'balloon',
+    title: 'Evening Balloon',
+    subtitle: 'A white-and-blue hot-air balloon drifting over Starnberger See on a summer evening',
+    hint: 'Summer, sunset or blue hour: look west over the lake…',
+    icon: '🎈'
+  },
+  {
+    id: 'paraglider',
+    title: 'Paraglider over the Hills',
+    subtitle: 'A paraglider riding the thermals towards the Alps',
+    hint: 'On a clear day, look up above the southern hills, Alps-side…',
+    icon: '🪂'
+  },
+  {
+    id: 'pretzel',
+    title: 'Maibaum Brezn',
+    subtitle: 'A giant pretzel crowns the very top of the Münsing Maibaum',
+    hint: 'Look up. Way, way up. Right to the top of the Maibaum…',
+    icon: '🥨'
+  },
+  {
+    id: 'toy_scorpion',
+    title: 'Tiny Scorpion',
+    subtitle: 'A toy telehandler parked in a sandbox. Someone has big plans.',
+    hint: 'A very small telehandler is parked in a sandbox in Ried…',
+    icon: '🧸'
+  },
+  {
+    id: 'lake_monster',
+    title: 'Something in the Lake?',
+    subtitle: 'Ripples, humps, a head… then nothing. Nobody will believe you.',
+    hint: 'Take the boat far out onto open water, and keep watching the surface…',
+    icon: '🌊'
+  },
+  {
+    id: 'moo',
+    title: 'Cow Chorus',
+    subtitle: 'Honk near a herd and the cows will happily answer back',
+    hint: 'Sound your horn (or bike bell) next to a herd of cows…',
+    icon: '🐄'
+  },
+  {
+    id: 'panorama',
+    title: 'Best Bench in the Valley',
+    subtitle: 'A lone bench on a high meadow: the lake on one side, the Alps on the other',
+    hint: 'Somewhere on the highest meadows, someone put a bench with the best view…',
+    icon: '🪑'
+  },
+  {
+    id: 'swans',
+    title: 'Swan Family',
+    subtitle: 'Two swans and their grey cygnets on their evening paddle',
+    hint: 'Glide quietly along the shore below Schloss Ammerland…',
+    icon: '🦢'
+  },
+  {
+    id: 'brotzeit',
+    title: 'Forgotten Brotzeit',
+    subtitle: 'Pretzels, radish, Weißwürste and two bottles of Helles on a checked blanket. Whose is it?',
+    hint: 'Someone left their picnic in the woods south of Weipertshausen…',
+    icon: '🥨'
+  },
+  {
+    id: 'fireflies',
+    title: 'Glühwürmchen',
+    subtitle: 'Fireflies dancing over the Lüßbach meadow on a summer night',
+    hint: 'Summer, blue hour: follow the Lüßbach brook north out of Münsing…',
+    icon: '✨'
+  }
+];
 
 const DISCOVERY_SPOTS: DiscoverySpot[] = [
   {
@@ -150,11 +283,86 @@ export class BavarianDiscoveryTracker {
   public readonly spots: DiscoverySpot[];
   public discoveredIds: Set<string>;
   private readonly validSpotIds: Set<string>;
+  public readonly secrets: SecretDef[] = SECRET_DEFS;
+  public secretIds = new Set<string>();
+  public gnomeIds = new Set<number>();
 
   constructor() {
     this.spots = DISCOVERY_SPOTS.map((spot) => ({ ...spot }));
     this.validSpotIds = new Set(this.spots.map((spot) => spot.id));
     this.discoveredIds = this.loadFromStorage();
+    this.loadSecrets();
+  }
+
+  // ---- Secrets (Easter eggs) ----
+
+  /** Marks a secret as found. Returns true only the first time. */
+  public markSecret(id: string): boolean {
+    if (this.secretIds.has(id) || !SECRET_DEFS.some((s) => s.id === id)) return false;
+    this.secretIds.add(id);
+    this.saveSecrets();
+    return true;
+  }
+
+  /** Marks one garden gnome as collected (also unlocks the gnome journal entry). Returns true if new. */
+  public markGnome(index: number): boolean {
+    if (index < 0 || index >= GNOME_COUNT || this.gnomeIds.has(index)) return false;
+    this.gnomeIds.add(index);
+    this.secretIds.add('gnomes');
+    this.saveSecrets();
+    return true;
+  }
+
+  public isSecretFound(id: string): boolean {
+    return this.secretIds.has(id);
+  }
+
+  public getSecretCount(): { found: number; total: number; gnomes: number; gnomeTotal: number } {
+    return { found: this.secretIds.size, total: SECRET_DEFS.length, gnomes: this.gnomeIds.size, gnomeTotal: GNOME_COUNT };
+  }
+
+  public resetSecrets(): void {
+    this.secretIds.clear();
+    this.gnomeIds.clear();
+    try {
+      if (typeof localStorage !== 'undefined') localStorage.removeItem(SECRETS_STORAGE_KEY);
+    } catch {
+      // ignore
+    }
+  }
+
+  private loadSecrets(): void {
+    try {
+      if (typeof localStorage === 'undefined') return;
+      const raw = localStorage.getItem(SECRETS_STORAGE_KEY);
+      if (!raw) return;
+      const parsed = JSON.parse(raw) as { ids?: unknown; gnomes?: unknown };
+      if (Array.isArray(parsed.ids)) {
+        for (const id of parsed.ids) {
+          if (typeof id === 'string' && SECRET_DEFS.some((s) => s.id === id)) this.secretIds.add(id);
+        }
+      }
+      if (Array.isArray(parsed.gnomes)) {
+        for (const g of parsed.gnomes) {
+          if (typeof g === 'number' && g >= 0 && g < GNOME_COUNT) this.gnomeIds.add(g);
+        }
+      }
+    } catch {
+      // ignore corrupt storage
+    }
+  }
+
+  private saveSecrets(): void {
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem(
+          SECRETS_STORAGE_KEY,
+          JSON.stringify({ ids: Array.from(this.secretIds), gnomes: Array.from(this.gnomeIds) })
+        );
+      }
+    } catch {
+      // ignore
+    }
   }
 
   /**
@@ -199,6 +407,7 @@ export class BavarianDiscoveryTracker {
    */
   public resetAll(): void {
     this.discoveredIds.clear();
+    this.resetSecrets();
     try {
       if (typeof localStorage !== 'undefined') {
         localStorage.removeItem(STORAGE_KEY);
