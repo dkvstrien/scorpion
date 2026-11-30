@@ -23,7 +23,7 @@ export interface CarInput {
 
 export const CAR_WHEELBASE = 2.9;
 const TOP_SPEED = 40; // m/s power-curve limit; with drag the car tops out near 36.7 m/s (~132 km/h)
-const ACCEL0 = 3.75; // m/s² at standstill (0-100 in ~10 s with the quadratic power fade)
+const ACCEL0 = 3.9; // m/s² at standstill (0-100 km/h in ~10 s with the quadratic power fade and gear-shift pauses)
 const BRAKE = 8.5; // m/s²
 const REVERSE_MAX = 7.0;
 const GEAR_TOPS = [11.5, 19.5, 27.0, 33.0, 40.0]; // m/s at red line per gear
