@@ -66,7 +66,8 @@ function colourBakeKey(mat: THREE.Material): string | null {
     mat.opacity === 1 &&
     mat.onBeforeCompile === defaultOnBeforeCompile &&
     !!(r.color && (r.color as THREE.Color).isColor) &&
-    !(r.emissive && (r.emissive as THREE.Color).getHex() !== 0 && (r.emissiveIntensity ?? 1) > 0) &&
+    // any non-black emissive (even at intensity 0) is a glow that code may turn up at night
+    !(r.emissive && (r.emissive as THREE.Color).getHex() !== 0) &&
     !mat.clippingPlanes;
   if (ok) {
     const parts: unknown[] = [
@@ -291,6 +292,8 @@ function partsOf(
   const out: { key: string; material: THREE.Material; needsUv: boolean; needsColor: boolean; part: Part }[] = [];
   for (const r of ranges) {
     if (r.mat.visible === false) continue;
+    // custom shaders may rely on the mesh's local space (e.g. courtyard pad fades), which merging bakes away
+    if (r.mat.onBeforeCompile !== defaultOnBeforeCompile) return null;
     const needsUv = materialNeedsUv(r.mat);
     if (needsUv && !g.attributes.uv) return null;
     const bakeKey = colourBake ? colourBakeKey(r.mat) : null;
@@ -437,7 +440,7 @@ export function registerDistanceCull(obj: THREE.Object3D, maxDist: number): void
 export interface ChunkBakeOptions {
   /** map cell size in metres (default 200) */
   cellSize?: number;
-  /** objects with a bounding radius below this are "small" (default 2.5 m) */
+  /** objects with a bounding radius below this are "small" (default 2.5 m; 0 = nothing is small) */
   smallRadius?: number;
   /** cull distance for small objects (default 520 m) */
   smallDist?: number;
@@ -483,7 +486,7 @@ export function bakeStaticChunks(
   for (const o of objects) {
     const anyO = o as unknown as Record<string, unknown>;
     if (anyO.isInstancedMesh || anyO.isPoints || anyO.isLine || anyO.isSprite || anyO.isLight) continue;
-    if (!o.visible) continue;
+    if (!o.visible || keepSet.has(o)) continue; // kept objects stay whole (e.g. animated groups)
     o.updateMatrixWorld(true);
     box.setFromObject(o);
     if (box.isEmpty()) continue;

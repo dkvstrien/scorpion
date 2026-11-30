@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeStaticMeshes } from './meshMerge';
 
 export type AttachmentType = 'none' | 'forks' | 'spike' | 'grabber' | 'grapple' | 'bucket';
 
@@ -748,6 +749,9 @@ export function buildScorpion741Model(): ScorpionModelRefs {
   const liftCylRod = new THREE.Mesh(new THREE.CylinderGeometry(0.054, 0.054, 1.0, 10), chrome);
   chassisGroup.add(liftCylRod);
 
+  // Perf: ~286 meshes -> a few dozen draw calls. Groups (wheels, boom, steering wheel...) keep animating.
+  mergeStaticMeshes(chassisGroup, [driverHead, driverLeftArm, beaconLight, liftCylOuter, liftCylRod], { colourBake: true });
+
   return {
     chassisGroup,
     wheelPivots,
@@ -933,5 +937,6 @@ export function buildAttachmentMesh(type: Exclude<AttachmentType, 'none'>): THRE
     g.add(edge);
   }
 
+  mergeStaticMeshes(g, [], { colourBake: true }); // perf: named parts (lasers, grabber arms, jaw) stay separate
   return g;
 }

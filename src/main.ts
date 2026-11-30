@@ -3013,6 +3013,7 @@ class ScorpionGame {
       debugScene: () => this.scene,
       debugWorld: () => this.realWorld,
       renderInfo: () => ({ ...this.renderer.info.render, geometries: this.renderer.info.memory.geometries }),
+      debugRenderer: () => this.renderer, // perf workstream
       activePos: () => {
         const p = this.vehicles.getActivePosition(this.tractor.chassisBody.position as unknown as THREE.Vector3);
         return [p.x, p.y, p.z];

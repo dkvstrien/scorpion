@@ -38,6 +38,7 @@ import {
   createVillageAsphaltTexture
 } from './textures';
 import { buildBavarianWorldDetails } from './worldDetails';
+import { bakeStaticChunks, markDynamicMaterial } from './meshMerge'; // perf workstream
 
 export interface DynamicVillageObj {
   id: number;
@@ -1191,7 +1192,11 @@ export class RealMuensingWorld {
 
     this.buildRealOSMRoadsAndDetails(scene);
     this.buildRealBavarianBuildings(scene, world, groundMat);
-    this.buildHeroLandmarks(scene, world, groundMat);
+    // perf workstream: bake the hundreds of static landmark meshes (church, inn, castle, pier...) into a few per cell
+    { const first = scene.children.length; this.buildHeroLandmarks(scene, world, groundMat);
+      markDynamicMaterial(...this.heroRoofMats.map((e) => e.mat), ...this.litFacadeMats, this.warmWindowMat, this.lampBulbMat);
+      bakeStaticChunks(scene, scene.children.slice(first), { name: 'heroLandmarksBaked', smallRadius: 0, farDist: 0,
+        keep: [...this.destructibles.map((d) => d.standingMesh), ...this.sailboats.map((b) => b.group)] }); }
     // 1:1 Survey-Accurate Drive-Through Weipertshausen Dairy Barn + Farmyard
     this.addCrispCourtyardPad(scene, 594, -736, 46, 78, -0.01885);
     this.dairyBarn = new WeipertshausenDairyBarn(scene, world, groundMat, (minX, maxX, minY, maxY, minZ, maxZ) => {
