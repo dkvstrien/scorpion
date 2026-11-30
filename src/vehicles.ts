@@ -209,7 +209,8 @@ export class ExplorerVehicleManager {
     if (this.unimogHeadlightMat) this.unimogHeadlightMat.emissiveIntensity = unimogOn ? 2.6 : 0.2;
     this.car.lightsOn = carOn;
     this.car.refreshLamps(this.mode === 'car');
-    const intensity = unimogOn || carOn ? Math.max(0.45, this.nightAmount) * 55 : 0;
+    // The car's dipped beams throw further than the Unimog's work lamps
+    const intensity = unimogOn || carOn ? Math.max(0.45, this.nightAmount) * (carOn ? 95 : 55) : 0;
     for (const sl of this.unimogHeadlights) sl.intensity = intensity;
   }
 
@@ -228,9 +229,9 @@ export class ExplorerVehicleManager {
       if (onCar) {
         this.car.lightMount.add(sl, sl.target);
         sl.position.set(sx * 0.85, 0, -0.1);
-        sl.target.position.set(sx * 0.6, -0.9, -18);
-        sl.angle = Math.PI / 4.6;
-        sl.distance = 55;
+        sl.target.position.set(sx * 1.4, -0.75, -20);
+        sl.angle = Math.PI / 4.2;
+        sl.distance = 70;
       } else {
         this.unimogGroup.add(sl, sl.target);
         sl.position.set(sx, 1.3, -2.1);

@@ -1639,7 +1639,7 @@ class ScorpionGame {
       } else if (e.code === 'Digit6') {
         this.switchVehicleMode('car', true);
       } else if (e.code === kb.interact) {
-        this.handleInteract();
+        if (!e.repeat) this.handleInteract(); // holding E must not hop in and out repeatedly
       } else if (e.code === kb.horn) {
         const activePos = this.vehicles.getActivePosition(this.tractor.position);
         if (this.vehicles.mode === 'bike') {
