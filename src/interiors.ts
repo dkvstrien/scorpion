@@ -120,7 +120,7 @@ const DOORS: DoorDef[] = [
   }
 ];
 
-const ENTER_RADIUS = 2.4;
+const ENTER_RADIUS = 3.0;
 const EXIT_RADIUS = 1.7;
 const FADE_MS = 380;
 

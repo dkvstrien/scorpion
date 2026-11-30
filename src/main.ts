@@ -2553,7 +2553,7 @@ class ScorpionGame {
     } else if (next === 'bike') {
       this.activeToolName.textContent = 'Touring Bike · [Shift] Sprint · [H] Bell';
     } else if (next === 'foot') {
-      this.activeToolName.textContent = 'On foot · [Shift] Jog · [Space] Jump · [E] Get in';
+      this.activeToolName.textContent = 'On foot · [Shift] Jog · [Space] Jump · [E] Doors & vehicles';
     } else if (next === 'boat') {
       this.activeToolName.textContent = 'Electric Launch · [Shift] Full Throttle · [E] Get out at the pier';
     } else if (next === 'car') {
