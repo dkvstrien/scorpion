@@ -484,9 +484,11 @@ export class InteriorManager {
     const d = a.door.def;
     const nx = Math.sin(d.yaw);
     const nz = Math.cos(d.yaw);
-    const x = d.x + nx * 1.5;
-    const z = d.z + nz * 1.5;
-    this.vehicles.placeFoot(x, getDrivableGroundY(x, z), z, d.yaw + Math.PI);
+    // Step out onto the street, turned back towards the door, so the chase camera sits in the open
+    // (not inside the facade). 3.3 m keeps us just outside the enter radius.
+    const x = d.x + nx * 3.3;
+    const z = d.z + nz * 3.3;
+    this.vehicles.placeFoot(x, getDrivableGroundY(x, z), z, d.yaw);
     this.camInit = false;
     this.hooks.onExit();
   }
