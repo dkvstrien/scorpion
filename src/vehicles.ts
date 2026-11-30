@@ -337,17 +337,29 @@ export class ExplorerVehicleManager {
     if (this.mode !== 'foot') return null;
     const p = this.footPos;
     const opts: NearbyVehicle[] = [];
-    const push = (mode: NearbyVehicle['mode'], x: number, z: number, reach: number, label: string): void => {
-      const d = Math.hypot(p.x - x, p.z - z);
+    // Distance from where you stand to the vehicle's footprint (a rectangle), so long machines can be
+    // boarded from anywhere along their side, not only from their centre.
+    const push = (
+      mode: NearbyVehicle['mode'],
+      x: number,
+      z: number,
+      heading: number,
+      halfL: number,
+      halfW: number,
+      reach: number,
+      label: string
+    ): void => {
+      const dx = p.x - x;
+      const dz = p.z - z;
+      const along = dx * -Math.sin(heading) + dz * -Math.cos(heading);
+      const across = dx * Math.cos(heading) - dz * Math.sin(heading);
+      const d = Math.hypot(Math.max(0, Math.abs(along) - halfL), Math.max(0, Math.abs(across) - halfW));
       if (d < reach) opts.push({ mode, dist: d / reach, label });
     };
-    push('car', this.car.pos.x, this.car.pos.z, 4.2, 'your car');
-    push('bike', this.bikePos.x, this.bikePos.z, 2.2, 'the bike');
-    push('unimog', this.unimogPos.x, this.unimogPos.z, 4.0, 'the Unimog');
-    // Scorpion: measure to the cab (left of centre)
-    const cabX = scorpionPos.x - Math.cos(scorpionHeading) * 0.6;
-    const cabZ = scorpionPos.z + Math.sin(scorpionHeading) * 0.6;
-    push('scorpion', cabX, cabZ, 5.0, 'the Scorpion');
+    push('car', this.car.pos.x, this.car.pos.z, this.car.heading, 2.35, 0.95, 1.8, 'your car');
+    push('bike', this.bikePos.x, this.bikePos.z, this.bikeHeading, 0.9, 0.3, 1.4, 'the bike');
+    push('unimog', this.unimogPos.x, this.unimogPos.z, this.unimogHeading, 2.6, 1.15, 1.8, 'the Unimog');
+    push('scorpion', scorpionPos.x, scorpionPos.z, scorpionHeading, 2.7, 1.3, 2.0, 'the Scorpion');
     // Boat: reachable from the pier end (or the shore) when moored close by
     const dBoat = Math.hypot(p.x - this.boatPos.x, p.z - this.boatPos.z);
     const dPierEnd = Math.hypot(p.x - SEBALD_PIER.westX, p.z - SEBALD_PIER.z);
