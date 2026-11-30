@@ -299,6 +299,7 @@ export class InteriorManager {
     let ly: number;
     let lz: number;
     if (cam.mode === 'cab') {
+      this.vehicles.footGroup.visible = false;
       cx = l.x;
       cy = py + 1.62;
       cz = l.z;
@@ -323,14 +324,18 @@ export class InteriorManager {
       if (cx > b.maxX - m) t = Math.min(t, (b.maxX - m - l.x) / dx);
       if (cz < b.minZ + m) t = Math.min(t, (b.minZ + m - l.z) / dz);
       if (cz > -m) t = Math.min(t, (-m - l.z) / dz);
-      t = THREE.MathUtils.clamp(t, 0.15, 1);
+      t = THREE.MathUtils.clamp(t, 0.12, 1);
       cx = l.x + dx * t;
       cz = l.z + dz * t;
       cy = pivotY + (cy - pivotY) * t;
-      cy = Math.min(cy, ceil - 0.3);
-      lx = l.x - Math.sin(localHeading) * 1.2;
-      lz = l.z - Math.cos(localHeading) * 1.2;
-      ly = py + 1.35;
+      // Backed against a wall: rise and look down over the shoulder instead of staring at the back of the head
+      const squeeze = THREE.MathUtils.clamp((0.75 - t) / 0.55, 0, 1);
+      cy += squeeze * 0.9;
+      cy = Math.min(cy, ceil - 0.25);
+      lx = l.x - Math.sin(localHeading) * (1.2 + squeeze * 1.6);
+      lz = l.z - Math.cos(localHeading) * (1.2 + squeeze * 1.6);
+      ly = py + 1.35 - squeeze * 0.5;
+      this.vehicles.footGroup.visible = t * horiz > 0.75;
     }
     const w = this.toWorld(cx, cz);
     this._camPos.set(w.x, cy + floorY, w.z);
@@ -475,6 +480,7 @@ export class InteriorManager {
     this.active = null;
     this.vehicles.footOverride = null;
     this.mainScene.add(this.vehicles.footGroup);
+    this.vehicles.footGroup.visible = this.vehicles.mode === 'foot';
     const d = a.door.def;
     const nx = Math.sin(d.yaw);
     const nz = Math.cos(d.yaw);
