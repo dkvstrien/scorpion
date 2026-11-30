@@ -26,8 +26,8 @@ export interface Spot {
 
 // --- Explore workstream: where things live in the open world -------------------------------------------
 // "Home" is a generic spot in Wimpasing beside the home yard lane (not any particular real building).
-export const HOME_CAR_SPOT: Spot = { x: -314.0, z: 916.6, heading: -Math.PI / 2 };
-export const HOME_FOOT_SPOT: Spot = { x: -321.5, z: 913.2, heading: -Math.PI / 2 - 0.55 };
+export const HOME_CAR_SPOT: Spot = { x: -302.0, z: 915.0, heading: Math.PI };
+export const HOME_FOOT_SPOT: Spot = { x: -309.0, z: 921.6, heading: -0.75 };
 export const HOME_BIKE_SPOT: Spot = { x: -322.8, z: 916.4, heading: Math.PI };
 // The Scorpion and the Unimog live in the Weipertshausen dairy farm yard (south-east courtyard of the barn).
 export const DAIRY_SCORPION_SPOT: Spot = { x: 577.5, z: -704.5, heading: 0.28 };
@@ -109,6 +109,7 @@ export class ExplorerVehicleManager {
   private bikeWheels: THREE.Object3D[] = [];
   private bikeLegs: [THREE.Object3D, THREE.Object3D] = [new THREE.Object3D(), new THREE.Object3D()];
   private bikeBodyTilt = new THREE.Group();
+  private bikeRider = new THREE.Group();
   private bikePedalPhase = 0;
 
   private footPos = new THREE.Vector3(HOME_FOOT_SPOT.x, 50, HOME_FOOT_SPOT.z);
@@ -172,6 +173,7 @@ export class ExplorerVehicleManager {
     // Parked vehicles stay where you left them (visible, culled by distance); only the walker hides while driving.
     this.unimogGroup.visible = true;
     this.bikeGroup.visible = true;
+    this.bikeRider.visible = false;
     this.footGroup.visible = false;
     // Always keep the wooden motorboat visibly moored off Sebald Pier so you can spot it from shore!
     this.boatGroup.visible = true;
@@ -217,6 +219,9 @@ export class ExplorerVehicleManager {
    */
   private mountHeadlights(): void {
     const onCar = this.mode === 'car';
+    // Riders/drivers only show in the vehicle you are using (every mode change passes through here)
+    this.bikeRider.visible = this.mode === 'bike';
+    this.car.setDriverVisible(onCar);
     this.refreshHeadlights();
     this.unimogHeadlights.forEach((sl, i) => {
       const sx = i === 0 ? -0.72 : 0.72;
@@ -1157,8 +1162,8 @@ export class ExplorerVehicleManager {
     const chrome = new THREE.MeshStandardMaterial({ color: 0xcfd6dc, roughness: 0.3, metalness: 0.8 });
     const tireMat = new THREE.MeshStandardMaterial({ color: 0x202226, roughness: 0.88 });
     const wicker = new THREE.MeshStandardMaterial({ color: 0xb58648, roughness: 0.9 });
-    const jacket = new THREE.MeshStandardMaterial({ color: 0xc9422c, roughness: 0.8 });
-    const pants = new THREE.MeshStandardMaterial({ color: 0x2a3b52, roughness: 0.9 });
+    const jacket = new THREE.MeshStandardMaterial({ color: 0x2d6b3c, roughness: 0.8 });
+    const pants = new THREE.MeshStandardMaterial({ color: 0x3b2c20, roughness: 0.9 });
     const skin = new THREE.MeshStandardMaterial({ color: 0xf2c59d, roughness: 0.75 });
     const helmetMat = new THREE.MeshStandardMaterial({ color: 0xe8d028, roughness: 0.4 });
 
@@ -1203,20 +1208,22 @@ export class ExplorerVehicleManager {
     head.position.set(0, 1.64, 0.02);
     const helmet = new THREE.Mesh(new THREE.SphereGeometry(0.2, 8, 6, 0, Math.PI * 2, 0, Math.PI * 0.55), helmetMat);
     helmet.position.set(0, 1.67, 0.02);
-    this.bikeBodyTilt.add(torso, head, helmet);
+    // Explore workstream: the rider is its own group so a parked bike stands empty; dressed like the walker
+    this.bikeRider.add(torso, head, helmet);
+    this.bikeBodyTilt.add(this.bikeRider);
 
     for (const side of [-1, 1]) {
       const arm = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.48, 0.11), jacket);
       arm.position.set(side * 0.26, 1.22, -0.2);
       arm.rotation.x = -1.05;
-      this.bikeBodyTilt.add(arm);
+      this.bikeRider.add(arm);
 
       const legPivot = new THREE.Group();
       legPivot.position.set(side * 0.14, 0.95, 0.22);
       const leg = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.58, 0.14), pants);
       leg.position.set(0, -0.26, -0.08);
       legPivot.add(leg);
-      this.bikeBodyTilt.add(legPivot);
+      this.bikeRider.add(legPivot);
       this.bikeLegs[side < 0 ? 0 : 1] = legPivot;
     }
   }

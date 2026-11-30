@@ -440,6 +440,7 @@ class ScorpionGame {
         this.showToast(`SPLASH! ${label} fell into Starnberger See!`);
       }
     });
+    this.realWorld.addHomeDriveway(HOME_CAR_SPOT.x, HOME_CAR_SPOT.z + 0.4, 4.6, 8.4); // explore workstream
     this.vehicles = new ExplorerVehicleManager(this.scene);
     this.vehicles.setBuildingObstacles(this.realWorld.buildingObbs);
     this.weather = new BavarianWeatherSystem(this.scene);

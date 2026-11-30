@@ -1700,6 +1700,12 @@ export class RealMuensingWorld {
    * 3. Schloss Ammerland (authentic 1685 lakeside baroque palace with TWO copper Zwiebeltürme!)
    * 4. Fischereihofladen & Bootsverleih Sebald + 58m Wooden Pier, Rowboats & Sailboats
    */
+  // --- Explore workstream: gravel driveway under your car at Home (called once from main.ts) ---
+  public addHomeDriveway(cx: number, cz: number, w: number, d: number, rotY = 0): void {
+    this.addCrispCourtyardPad(this.scene, cx, cz, w, d, rotY);
+    this.grassObbCount = -1; // re-plant the grass around the new pad
+  }
+
   private addCrispCourtyardPad(
     scene: THREE.Scene,
     cx: number,
