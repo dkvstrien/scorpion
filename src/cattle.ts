@@ -164,7 +164,7 @@ function buildBodyGeo(coat: Rgb, seed: number): THREE.BufferGeometry {
 /** Head + neck, pivoting at the withers (origin); nose along +Z. */
 function buildHeadGeo(coat: Rgb, seed: number): THREE.BufferGeometry {
   const parts: Part[] = [];
-  parts.push({ geo: ell(0.26, 0.3, 0.42, 0, -0.02, 0.22, 10), rgb: 'coat' });
+  parts.push({ geo: ell(0.26, 0.3, 0.42, 0, -0.02, 0.22, 10), rgb: coat }); // neck in solid coat colour
   // skull frame: angled nose-down relative to the neck
   const skull = new THREE.Matrix4().makeRotationX(0.75).setPosition(0, -0.02, 0.6);
   const sp = (g: THREE.BufferGeometry, rgb: Rgb): void => {

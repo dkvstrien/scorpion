@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { applyFoliageSeason } from './treeKit'; // Nature workstream
 import {
   getTerrainHeight,
   getShorelineX,
@@ -1488,6 +1489,7 @@ export class BavarianVignettes {
       vertexColors: true,
       roughness: 0.85,
     });
+    applyFoliageSeason(treeMat, 'fruit', { treeSeed: 'instance' }); // Nature workstream: seasons for orchard trees
     const treeMesh = new THREE.InstancedMesh(treeGeo, treeMat, trees.length);
     treeMesh.castShadow = true;
     treeMesh.receiveShadow = true;
