@@ -37,7 +37,7 @@ export function applyNatureSeason(preset: string, snow: number, autumn: number, 
 const BUTTERFLIES = 28;
 const BEES = 36;
 const DRAGONFLIES = 10;
-const FIREFLIES = 220;
+const FIREFLIES = 320;
 const FISH_SLOTS = 5;
 
 const BUTTERFLY_COLORS = [0xf4f1e2, 0xf2e36a, 0xe8742a, 0x7fa6e6, 0xf6f3ea, 0xc94a2e];
@@ -176,7 +176,7 @@ export class NatureFx {
     this.dragonMesh = new THREE.InstancedMesh(dGeo, new THREE.MeshLambertMaterial({ color: 0x1f8fa0 }), DRAGONFLIES);
     this.dragonWingMesh = new THREE.InstancedMesh(
       buildWingGeo(0.06, 0.025, 0.02),
-      flapMaterial(0xdcefff, 55, 0.35, 0.45),
+      flapMaterial(0x9fd2f0, 55, 0.35, 0.7),
       DRAGONFLIES
     );
     for (let i = 0; i < DRAGONFLIES; i++) this.dragons.push(this.newFlier(i + 300));
@@ -193,7 +193,7 @@ export class NatureFx {
       new THREE.MeshStandardMaterial({ color: 0xb9c4c8, roughness: 0.3, metalness: 0.6 }),
       FISH_SLOTS
     );
-    const ringGeo = new THREE.RingGeometry(0.86, 1, 40, 1);
+    const ringGeo = new THREE.RingGeometry(0.91, 1, 40, 1);
     ringGeo.rotateX(-Math.PI / 2);
     this.ringAge = new THREE.InstancedBufferAttribute(new Float32Array(FISH_SLOTS * 2), 1);
     this.ringAge.setUsage(THREE.DynamicDrawUsage);
@@ -246,9 +246,9 @@ export class NatureFx {
           p.y += sin(uTime * 0.9 + aPhase * 1.3) * 0.35;
           p.z += cos(uTime * 0.6 + aPhase * 0.7) * 0.6;
           float blink = sin(uTime * 1.3 + aPhase);
-          vGlow = smoothstep(0.55, 1.0, blink);
+          vGlow = 0.25 + 0.75 * smoothstep(0.3, 1.0, blink);
           vec4 mv = modelViewMatrix * vec4(p, 1.0);
-          gl_PointSize = (4.0 + 26.0 * vGlow) * (12.0 / max(1.0, -mv.z));
+          gl_PointSize = min(72.0, (4.0 + 26.0 * vGlow) * (34.0 / max(1.0, -mv.z)));
           gl_Position = projectionMatrix * mv;
         }`,
       fragmentShader: `
@@ -256,10 +256,11 @@ export class NatureFx {
         void main() {
           vec2 d = gl_PointCoord - 0.5;
           float r = length(d);
-          float core = smoothstep(0.5, 0.0, r);
-          float a = core * core * (0.15 + 0.85 * vGlow);
+          float halo = smoothstep(0.5, 0.0, r);
+          float core = smoothstep(0.16, 0.0, r);
+          float a = (halo * halo * 0.55 + core) * vGlow;
           if (a < 0.01) discard;
-          gl_FragColor = vec4(vec3(0.85, 1.0, 0.35) * a * 1.6, a);
+          gl_FragColor = vec4(vec3(0.8, 1.0, 0.3) * a * 2.2, a);
         }`
     });
     this.fireflies = new THREE.Points(ffGeo, ffMat);
@@ -528,7 +529,7 @@ export class NatureFx {
     const pos = this.fireflyPos;
     for (let i = 0; i < FIREFLIES; i++) {
       const a = rand(i * 1.37 + Math.floor(p.x / 30) * 0.13) * Math.PI * 2;
-      const r = 4 + Math.sqrt(rand(i * 2.71 + Math.floor(p.z / 30) * 0.17)) * 60;
+      const r = 3 + Math.sqrt(rand(i * 2.71 + Math.floor(p.z / 30) * 0.17)) * 48;
       const x = p.x + Math.cos(a) * r;
       const z = p.z + Math.sin(a) * r;
       const gy = getTerrainHeight(x, z);
