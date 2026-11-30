@@ -375,7 +375,7 @@ export class InteriorManager {
     };
     const sp = entry.room.spawn;
     const w = this.toWorld(sp.x, sp.z);
-    this.vehicles.placeFoot(w.x, door.groundY + this.platformY(sp.x, sp.z), w.z, sp.heading + door.def.yaw);
+    this.vehicles.placeFootExact(w.x, door.groundY + this.platformY(sp.x, sp.z), w.z, sp.heading + door.def.yaw);
     this.camInit = false;
     try {
       this.renderer.compile(entry.scene, this.camera);
@@ -429,7 +429,7 @@ export class InteriorManager {
       placeLocal: (x: number, z: number, headingLocal: number) => {
         if (!this.active) return false;
         const w = this.toWorld(x, z);
-        this.vehicles.placeFoot(w.x, this.active.door.groundY + this.platformY(x, z), w.z, headingLocal + this.active.door.def.yaw);
+        this.vehicles.placeFootExact(w.x, this.active.door.groundY + this.platformY(x, z), w.z, headingLocal + this.active.door.def.yaw);
         this.camInit = false;
         return true;
       },
@@ -442,7 +442,7 @@ export class InteriorManager {
         const nz = Math.cos(d.def.yaw);
         const x = d.def.x + nx * 3.2;
         const z = d.def.z + nz * 3.2;
-        this.vehicles.placeFoot(x, getDrivableGroundY(x, z), z, d.def.yaw);
+        this.vehicles.placeFootExact(x, getDrivableGroundY(x, z), z, d.def.yaw);
         return true;
       },
       renderInfo: () => ({ calls: this.renderer.info.render.calls, triangles: this.renderer.info.render.triangles })
@@ -488,7 +488,7 @@ export class InteriorManager {
     // (not inside the facade). 3.3 m keeps us just outside the enter radius.
     const x = d.x + nx * 3.3;
     const z = d.z + nz * 3.3;
-    this.vehicles.placeFoot(x, getDrivableGroundY(x, z), z, d.yaw);
+    this.vehicles.placeFootExact(x, getDrivableGroundY(x, z), z, d.yaw);
     this.camInit = false;
     this.hooks.onExit();
   }

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import {
-  FARM_CENTER,
+  FARM_YARD_CENTER,
   getShorelineX,
   OSM_DATA,
   REAL_SPOTS,
@@ -15,6 +15,8 @@ export interface MiniMapMarker {
   z: number;
   color: string;
   pulse?: boolean;
+  /** Explore workstream: 'square' draws a parked vehicle (your car, the Scorpion) instead of a waypoint dot. */
+  shape?: 'dot' | 'square';
 }
 
 export class MuensingMiniMap {
@@ -89,14 +91,23 @@ export class MuensingMiniMap {
       ctx.stroke();
     }
 
-    // Home Farmyard marker
-    ctx.fillStyle = 'rgba(159, 211, 46, 0.55)';
+    // Home marker: a little house glyph on the yard/spawn area (generic "Home", not any one building)
+    const fx = this.toPX(FARM_YARD_CENTER.x);
+    const fz = this.toPZ(FARM_YARD_CENTER.z);
+    ctx.fillStyle = '#ffd98a';
     ctx.strokeStyle = '#131b0e';
-    ctx.lineWidth = 1;
-    const fx = this.toPX(FARM_CENTER.x);
-    const fz = this.toPZ(FARM_CENTER.z);
-    ctx.fillRect(fx - 4, fz - 4, 8, 8);
-    ctx.strokeRect(fx - 4, fz - 4, 8, 8);
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(fx, fz - 5);
+    ctx.lineTo(fx + 4.5, fz - 1);
+    ctx.lineTo(fx + 3.2, fz - 1);
+    ctx.lineTo(fx + 3.2, fz + 3.5);
+    ctx.lineTo(fx - 3.2, fz + 3.5);
+    ctx.lineTo(fx - 3.2, fz - 1);
+    ctx.lineTo(fx - 4.5, fz - 1);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
 
     // Crisp dark-haloed real Bavarian place labels (carefully spaced so zero labels overlap at 156x104!)
     const drawLabel = (
@@ -120,10 +131,11 @@ export class MuensingMiniMap {
     };
 
     drawLabel('Weipertshausen', REAL_SPOTS.weipertshausen.x, REAL_SPOTS.weipertshausen.z, '#f6faf0', 0, 11);
-    drawLabel('Dairy Barn', REAL_SPOTS.dairyBarn.x, REAL_SPOTS.dairyBarn.z, '#9ef0c8', 6, 4);
+    drawLabel('Dairy Farm', REAL_SPOTS.dairyBarn.x, REAL_SPOTS.dairyBarn.z, '#9ef0c8', 6, 4);
     drawLabel('Ried', REAL_SPOTS.ried.x, REAL_SPOTS.ried.z, '#f6faf0', 4, -5);
     drawLabel('Ammerland', REAL_SPOTS.schlossAmmerland.x, REAL_SPOTS.schlossAmmerland.z, '#9ee5ff', -4, -12, 'center');
     drawLabel('Wimpasing', REAL_SPOTS.wimpasing.x, REAL_SPOTS.wimpasing.z, '#f6faf0', 10, 11, 'center');
+    drawLabel('Home', FARM_YARD_CENTER.x, FARM_YARD_CENTER.z, '#ffd98a', -9, 3, 'right');
     drawLabel('Münsing', REAL_SPOTS.muensingAltwirt.x, REAL_SPOTS.muensingAltwirt.z, '#ffe785', -6, -6);
     drawLabel('SEE', -1600, -140, '#9ee5ff', 0, 0);
   }
@@ -178,6 +190,13 @@ export class MuensingMiniMap {
         ctx.stroke();
       }
       ctx.fillStyle = m.color;
+      if (m.shape === 'square') {
+        ctx.strokeStyle = 'rgba(12, 16, 14, 0.9)';
+        ctx.lineWidth = 1.2;
+        ctx.fillRect(mx - 2.5, mz - 2.5, 5, 5);
+        ctx.strokeRect(mx - 2.5, mz - 2.5, 5, 5);
+        continue;
+      }
       ctx.beginPath();
       ctx.arc(mx, mz, 3.2, 0, Math.PI * 2);
       ctx.fill();

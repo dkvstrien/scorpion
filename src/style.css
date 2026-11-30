@@ -1732,3 +1732,104 @@ kbd {
     display: none;
   }
 }
+
+/* ---- Explore workstream: title screen (Explore / Farm work) ---------------------------------- */
+.start-card {
+  max-width: 640px;
+  padding: 22px 26px 16px;
+  border-color: rgba(222, 205, 160, 0.35);
+  background: rgba(28, 31, 30, 0.93);
+}
+.place-tag {
+  display: inline-block;
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: #c9d8b4;
+  padding: 3px 11px;
+  border: 1px solid rgba(201, 216, 180, 0.3);
+  border-radius: 999px;
+}
+.start-card h1 {
+  font-size: 2.3rem;
+  margin: 10px 0 6px;
+  letter-spacing: 0.01em;
+}
+.start-card .subtitle {
+  font-size: 0.92rem;
+  line-height: 1.5;
+  max-width: 500px;
+  margin-bottom: 16px;
+}
+.start-choices {
+  display: grid;
+  grid-template-columns: 1.35fr 1fr;
+  gap: 10px;
+  margin-bottom: 14px;
+  text-align: left;
+}
+.start-choice {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 13px 16px;
+  border-radius: 14px;
+  border: 2px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.06);
+  color: #edf3ea;
+  font-family: inherit;
+  cursor: pointer;
+  transition: transform 0.1s ease, filter 0.15s ease, background 0.15s ease;
+}
+.start-choice:hover {
+  background: rgba(255, 255, 255, 0.11);
+  transform: translateY(-1px);
+}
+.start-choice:active {
+  transform: translateY(2px);
+}
+.start-choice:focus-visible {
+  outline: 3px solid #ffe785;
+  outline-offset: 2px;
+}
+.start-choice.primary {
+  background: linear-gradient(180deg, #b3e63e 0%, #8bc01d 100%);
+  border-color: #b9ea4a;
+  color: #16210c;
+  box-shadow: 0 4px 0 #5b810f, 0 10px 22px rgba(0, 0, 0, 0.35);
+}
+.start-choice.primary:hover {
+  background: linear-gradient(180deg, #bdee4a 0%, #93c824 100%);
+}
+.choice-title {
+  font-family: 'Fredoka', sans-serif;
+  font-size: 1.35rem;
+  font-weight: 700;
+  line-height: 1.1;
+}
+.start-choice:not(.primary) .choice-title {
+  font-size: 1.1rem;
+}
+.choice-desc {
+  font-size: 0.8rem;
+  line-height: 1.35;
+  opacity: 0.85;
+}
+.start-card .controls-strip {
+  font-size: 0.78rem;
+  margin-bottom: 8px;
+}
+.start-card .hint-line {
+  font-size: 0.72rem;
+  line-height: 1.5;
+}
+@media (max-width: 600px) {
+  .start-choices {
+    grid-template-columns: 1fr;
+  }
+  .start-card h1 {
+    font-size: 1.8rem;
+  }
+}
+/* ---- end explore workstream ---- */
