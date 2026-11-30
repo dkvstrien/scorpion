@@ -211,6 +211,9 @@ function makeTimetableTexture(): THREE.CanvasTexture {
  * - Starnberger See lakeshore reed beds
  * Built with batched InstancedMeshes and merged line segments so frame rate stays locked at 60 fps!
  */
+// [quill/eggs] Grazing pasture cows, exposed so the Easter-egg "cow chorus" can find them when you honk.
+export const FLECKVIEH_COWS: THREE.Object3D[] = [];
+
 export function buildBavarianWorldDetails(scene: THREE.Scene): void {
   const dummy = new THREE.Object3D();
   const col = new THREE.Color();
@@ -1541,6 +1544,7 @@ export function buildBavarianWorldDetails(scene: THREE.Scene): void {
       cow.position.set(cx, cy - 0.04, cz);
       cow.rotation.y = ang + 1.2;
       scene.add(cow);
+      FLECKVIEH_COWS.push(cow); // [quill/eggs]
     }
   });
 
