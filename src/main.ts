@@ -17,7 +17,15 @@ import {
   VaripowerGear
 } from './tractor';
 import { RealMuensingWorld } from './realWorld';
-import { ExplorerVehicleManager, VehicleMode } from './vehicles';
+import {
+  DAIRY_SCORPION_SPOT,
+  DAIRY_UNIMOG_SPOT,
+  ExplorerVehicleManager,
+  HOME_BIKE_SPOT,
+  HOME_CAR_SPOT,
+  HOME_FOOT_SPOT,
+  VehicleMode
+} from './vehicles';
 import { BavarianWeatherSystem, WeatherPreset } from './weather';
 import { BavarianDiscoveryTracker } from './discoveries';
 import { DEMO_SITE_CENTER, DestructionManager } from './destruction';
@@ -85,7 +93,8 @@ type BindAction =
   | 'winch'
   | 'sky'
   | 'lights'
-  | 'horn';
+  | 'horn'
+  | 'interact';
 
 const BIND_LABELS: { action: BindAction; label: string }[] = [
   { action: 'forward', label: 'Drive Forward' },
@@ -108,7 +117,8 @@ const BIND_LABELS: { action: BindAction; label: string }[] = [
   { action: 'winch', label: 'Recovery Winch' },
   { action: 'sky', label: 'Cycle Time of Day' },
   { action: 'lights', label: 'Toggle Worklights' },
-  { action: 'horn', label: 'Horn' }
+  { action: 'horn', label: 'Horn' },
+  { action: 'interact', label: 'Get In / Out of Vehicle' }
 ];
 
 const DEFAULT_KEYBINDS: Record<BindAction, string> = {
@@ -117,23 +127,37 @@ const DEFAULT_KEYBINDS: Record<BindAction, string> = {
   left: 'KeyA',
   right: 'KeyD',
   boomUp: 'KeyQ',
-  boomDown: 'KeyE',
+  boomDown: 'KeyZ',
   boomExtend: 'KeyR',
   boomRetract: 'KeyF',
   tiltUp: 'KeyC',
-  tiltDown: 'KeyZ',
+  tiltDown: 'KeyX',
   grab: 'Space',
   couple: 'KeyT',
   gear: 'KeyG',
-  steerMode: 'KeyX',
+  steerMode: 'KeyK',
   camera: 'KeyV',
   panel: 'KeyJ',
   hideHud: 'KeyU',
   winch: 'Backspace',
   sky: 'KeyN',
   lights: 'KeyL',
-  horn: 'KeyH'
+  horn: 'KeyH',
+  interact: 'KeyE'
 };
+
+/**
+ * Explore workstream: E became the universal "get in / get out" key, so the Scorpion's old defaults moved
+ * (boom down E -> Z, carriage tilt down Z -> X, steering mode X -> K). Saved bindings that still hold an old
+ * default are moved along; anything the player rebound by hand is kept.
+ */
+function migrateKeybinds(kb: Record<BindAction, string>): Record<BindAction, string> {
+  const out = { ...kb };
+  if (out.boomDown === 'KeyE') out.boomDown = DEFAULT_KEYBINDS.boomDown;
+  if (out.tiltDown === 'KeyZ' && out.boomDown === 'KeyZ') out.tiltDown = DEFAULT_KEYBINDS.tiltDown;
+  if (out.steerMode === 'KeyX' && out.tiltDown === 'KeyX') out.steerMode = DEFAULT_KEYBINDS.steerMode;
+  return out;
+}
 
 function formatKeyCode(code: string): string {
   if (code.startsWith('Key')) return code.slice(3);
@@ -166,7 +190,7 @@ function loadSettings(): GameSettings {
         mouseSens: typeof p.mouseSens === 'number' ? Math.max(30, Math.min(200, p.mouseSens)) : 100,
         ambience: typeof p.ambience === 'boolean' ? p.ambience : true,
         hints: typeof p.hints === 'boolean' ? p.hints : true,
-        keybinds: { ...DEFAULT_KEYBINDS, ...(p.keybinds ?? {}) }
+        keybinds: migrateKeybinds({ ...DEFAULT_KEYBINDS, ...(p.keybinds ?? {}) })
       };
     }
   } catch {
@@ -226,7 +250,10 @@ class ScorpionGame {
   private paused = false;
   private hudHidden = false;
   private settings: GameSettings = loadSettings();
-  private mode: GameMode = 'farm';
+  // 'freeplay' is shown to players as "Explore" (the default); 'farm' is "Farm work" (Scorpion career).
+  private mode: GameMode = 'freeplay';
+  private lastCamDragAt = -10;
+  private interactPromptMsg = '';
   private timeOfDay: TimeOfDay = 'afternoon';
   private weather!: BavarianWeatherSystem;
   private discoveries = new BavarianDiscoveryTracker();
@@ -261,8 +288,6 @@ class ScorpionGame {
   private farmPanel = document.getElementById('farm-panel')!;
   private freeplayPanel = document.getElementById('freeplay-panel')!;
   private locationReadout = document.getElementById('location-readout')!;
-  private pickFarmBtn = document.getElementById('pick-farm')!;
-  private pickFreeplayBtn = document.getElementById('pick-freeplay')!;
   private btnMode = document.getElementById('btn-mode')!;
   private btnWeather = document.getElementById('btn-weather')!;
   private btnPauseWeather = document.getElementById('btn-pause-weather')!;
@@ -1266,11 +1291,9 @@ class ScorpionGame {
   private setMode(next: GameMode): void {
     this.mode = next;
     this.tractor.freePlayMode = next === 'freeplay';
-    this.pickFarmBtn.classList.toggle('selected', next === 'farm');
-    this.pickFreeplayBtn.classList.toggle('selected', next === 'freeplay');
     this.farmPanel.classList.toggle('hidden', next !== 'farm');
     this.freeplayPanel.classList.toggle('hidden', next !== 'freeplay');
-    this.btnMode.textContent = next === 'freeplay' ? 'Free Play' : 'Career';
+    this.btnMode.textContent = next === 'freeplay' ? 'Explore' : 'Farm work';
     this.btnMode.classList.toggle('free-active', next === 'freeplay');
 
     const c = BAVARIAN_CONTRACTS.find((x) => x.id === this.activeContractId)!;
@@ -1278,7 +1301,7 @@ class ScorpionGame {
     this.guideArrow.visible = next === 'farm' && this.started;
 
     if (this.started) {
-      this.showToast(next === 'freeplay' ? 'Open-World Free Play' : 'Bavarian Contracting Career');
+      this.showToast(next === 'freeplay' ? 'Explore: free roam, no jobs' : 'Farm work: jobs for the Scorpion');
     }
   }
 
@@ -1396,8 +1419,6 @@ class ScorpionGame {
       this.renderer.setSize(window.innerWidth, window.innerHeight);
     });
 
-    this.pickFarmBtn.addEventListener('click', () => this.setMode('farm'));
-    this.pickFreeplayBtn.addEventListener('click', () => this.setMode('freeplay'));
     this.btnMode.addEventListener('click', () => this.setMode(this.mode === 'farm' ? 'freeplay' : 'farm'));
     this.btnWeather.addEventListener('click', () => this.cycleWeatherPreset());
     this.btnPauseWeather.addEventListener('click', () => this.cycleWeatherPreset());
@@ -1499,7 +1520,8 @@ class ScorpionGame {
       unimog: 'btn-veh-unimog',
       bike: 'btn-veh-bike',
       foot: 'btn-veh-foot',
-      boat: 'btn-veh-boat'
+      boat: 'btn-veh-boat',
+      car: 'btn-veh-car'
     };
     (Object.keys(vehBtnMap) as VehicleMode[]).forEach((m) => {
       document.getElementById(vehBtnMap[m])?.addEventListener('click', () => {
@@ -1588,7 +1610,11 @@ class ScorpionGame {
       } else if (e.code === kb.sky) {
         this.cycleTimeOfDay();
       } else if (e.code === kb.lights) {
-        this.setWorkLights(!this.tractor.workLightsOn);
+        if (this.vehicles.mode === 'car') {
+          this.showToast(this.vehicles.toggleCarLights() ? 'Headlights on' : 'Headlights off');
+        } else {
+          this.setWorkLights(!this.tractor.workLightsOn);
+        }
       } else if (e.code === 'Digit1') {
         this.switchVehicleMode('scorpion', true);
       } else if (e.code === 'Digit2') {
@@ -1599,6 +1625,10 @@ class ScorpionGame {
         this.switchVehicleMode('foot', true);
       } else if (e.code === 'Digit5') {
         this.switchVehicleMode('boat', true);
+      } else if (e.code === 'Digit6') {
+        this.switchVehicleMode('car', true);
+      } else if (e.code === kb.interact) {
+        this.handleInteract();
       } else if (e.code === kb.horn) {
         const activePos = this.vehicles.getActivePosition(this.tractor.position);
         if (this.vehicles.mode === 'bike') {
@@ -1660,21 +1690,12 @@ class ScorpionGame {
       { passive: false }
     );
 
+    // Title screen: "Explore" (#start-btn, primary) and "Farm work" (#start-farm-btn). ?mode=farm picks farm work.
     document.getElementById('start-btn')!.addEventListener('click', () => {
-      this.started = true;
-      if (!new URLSearchParams(window.location.search).has('mute')) {
-        this.audio.init();
-        this.audio.playHorn();
-      }
-      this.startOverlay.classList.add('hidden');
-      this.hud.classList.remove('hidden');
-      this.setMode(this.mode);
-      if (this.mode === 'freeplay') {
-        this.tractor.equipTool('grapple', false);
-        this.updateToolReadout();
-      }
-      this.snapCameraToTractor();
+      const urlMode = new URLSearchParams(window.location.search).get('mode');
+      this.startGame(urlMode === 'farm' ? 'farm' : 'freeplay');
     });
+    document.getElementById('start-farm-btn')?.addEventListener('click', () => this.startGame('farm'));
 
     document.getElementById('btn-help')!.addEventListener('click', () => {
       this.setPaused(!this.paused, 'settings');
@@ -1765,6 +1786,67 @@ class ScorpionGame {
       this.selectContract(next.id, true);
       this.showToast(`Next Job: ${next.title}`);
     });
+  }
+
+  /**
+   * Explore: on foot outside Home in Wimpasing, your car parked beside you, the Scorpion and Unimog at the
+   * Weipertshausen dairy farm. Farm work: in the Scorpion in the home yard, as before.
+   */
+  private startGame(mode: GameMode): void {
+    if (this.started) return;
+    this.started = true;
+    if (!new URLSearchParams(window.location.search).has('mute')) {
+      this.audio.init();
+      if (mode === 'farm') this.audio.playHorn();
+    }
+    this.startOverlay.classList.add('hidden');
+    this.hud.classList.remove('hidden');
+    this.setMode(mode);
+    if (mode === 'freeplay') {
+      this.tractor.equipTool('grapple', false);
+      this.updateToolReadout();
+      this.tractor.teleportTo(DAIRY_SCORPION_SPOT.x, DAIRY_SCORPION_SPOT.z, DAIRY_SCORPION_SPOT.heading);
+      this.vehicles.park('unimog', DAIRY_UNIMOG_SPOT);
+      this.vehicles.park('car', HOME_CAR_SPOT);
+      this.vehicles.park('bike', HOME_BIKE_SPOT);
+      this.vehicles.park('foot', HOME_FOOT_SPOT); // you are the walker now
+      this.switchVehicleMode('foot', false, 'stay');
+      this.camYawOffset = 0.35;
+      this.camPitch = 0.24;
+      this.snapCameraToTractor();
+      this.showToast('Home in Wimpasing. Walk to your car and press [E] to get in.');
+    } else {
+      this.snapCameraToTractor();
+    }
+  }
+
+  /** E / gamepad Y: get into the vehicle you are standing next to, or get out of the one you are in. */
+  private handleInteract(): void {
+    if (this.vehicles.mode === 'foot') {
+      const near = this.vehicles.findNearbyVehicle(this.tractor.position, this.tractor.heading);
+      if (!near) {
+        this.showToast('Nothing to get into here. Walk up to a vehicle, or press [1]-[6] to call one.');
+        return;
+      }
+      if (near.mode === 'boat') this.vehicles.recallBoatToPier();
+      this.switchVehicleMode(near.mode, false, 'enter');
+      this.audio.playHitch(true);
+      return;
+    }
+    const speed = Math.abs(this.vehicles.getActiveSpeedMs(this.tractor.speed));
+    if (speed > 2.2 && this.vehicles.mode !== 'boat') {
+      this.showToast('Slow down to get out.');
+      return;
+    }
+    if (this.vehicles.mode === 'scorpion' && this.tractor.isTipped) {
+      this.tractor.rightTractorInPlace();
+    }
+    if (!this.vehicles.exitToFoot(this.tractor.position, this.tractor.heading)) {
+      this.showToast('Steer to the pier or the shore to get out.');
+      return;
+    }
+    this.audio.playHitch(false);
+    this.switchVehicleMode('foot', false, 'stay');
   }
 
   private handleHitchAction(): void {
@@ -1867,13 +1949,30 @@ class ScorpionGame {
       if (gp.buttons[10]?.pressed) boost = true;
       if (gp.buttons[11]?.pressed) creep = true;
 
+      // On foot and in the other vehicles the left stick also walks/drives, and the right stick orbits the camera
+      if (this.vehicles.mode !== 'scorpion') {
+        const ly = dead(gp.axes[1] ?? 0);
+        if (rt <= 0.08 && lt <= 0.08 && ly !== 0) throttle = -ly;
+        if (rx !== 0 || ry !== 0) {
+          this.camYawOffset -= rx * 0.045;
+          this.camPitch = THREE.MathUtils.clamp(this.camPitch + ry * 0.025, 0.08, 1.18);
+          this.lastCamDragAt = this.elapsed;
+        }
+        boomLift = 0;
+        headTilt = 0;
+      }
+
       const pressedEdge = (idx: number) => Boolean(gp.buttons[idx]?.pressed) && !this.prevGamepadButtons[idx];
-      if (pressedEdge(3)) this.tractor.tryHitchNearby(this.farm.rackSpots);
-      if (pressedEdge(2)) this.cycleSteerUI();
+      if (pressedEdge(3)) this.handleInteract(); // Y: get in / get out
+      if (pressedEdge(12) && this.vehicles.mode === 'scorpion') this.handleHitchAction(); // D-pad up: couple tool
+      if (pressedEdge(2) && this.vehicles.mode === 'scorpion') this.cycleSteerUI();
       if (pressedEdge(8)) this.tractor.rightTractorInPlace();
+      if (pressedEdge(9)) this.setPaused(!this.paused);
       if (pressedEdge(1)) {
-        this.audio.playHorn();
-        this.realWorld.scarePedestriansNear(this.tractor.position, 24);
+        const hornPos = this.vehicles.getActivePosition(this.tractor.position);
+        if (this.vehicles.mode === 'bike') this.audio.playBikeBell();
+        else if (this.vehicles.mode !== 'foot') this.audio.playHorn();
+        this.realWorld.scarePedestriansNear(hornPos, 24);
       }
       this.prevGamepadButtons = gp.buttons.map((b) => b.pressed);
     }
@@ -2269,15 +2368,12 @@ class ScorpionGame {
     let promptMsg = '';
     if (this.vehicles.mode !== 'scorpion') {
       this.grabHighlightRing.visible = false;
-      const activePos = this.vehicles.getActivePosition(this.tractor.position);
+      const interactKey = formatKeyCode(this.settings.keybinds.interact);
       if (this.vehicles.mode === 'foot') {
-        const dScorp = Math.hypot(activePos.x - this.tractor.position.x, activePos.z - this.tractor.position.z);
-        const dPier = Math.hypot(activePos.x - SEBALD_PIER.westX, activePos.z - SEBALD_PIER.z);
-        if (dScorp < 8.0) {
-          promptMsg = 'Press [1] to climb back into the CLAAS Scorpion 741';
-        } else if (dPier < 28 || activePos.x < getShorelineX(activePos.z) + 12) {
-          promptMsg = 'Press [5] to board the Starnberger See Motorboat';
-        }
+        const near = this.vehicles.findNearbyVehicle(this.tractor.position, this.tractor.heading);
+        if (near) promptMsg = `[${interactKey}] Get into ${near.label}`;
+      } else if (Math.abs(this.vehicles.getActiveSpeedMs(this.tractor.speed)) < 0.3) {
+        promptMsg = this.vehicles.mode === 'boat' ? `[${interactKey}] Get out (at the pier or shore)` : `[${interactKey}] Get out`;
       }
       if (promptMsg) {
         this.interactPrompt.textContent = promptMsg;
@@ -2355,6 +2451,9 @@ class ScorpionGame {
     } else {
       this.grabHighlightRing.visible = false;
     }
+    if (!promptMsg && this.mode === 'freeplay' && Math.abs(this.tractor.speed) < 0.3 && this.tractor.heldProps.length === 0) {
+      promptMsg = `[${formatKeyCode(this.settings.keybinds.interact)}] Get out`;
+    }
 
     if (promptMsg) {
       this.interactPrompt.textContent = promptMsg;
@@ -2364,8 +2463,17 @@ class ScorpionGame {
     }
   }
 
-  private switchVehicleMode(next: VehicleMode, showFeedback = true): void {
-    const res = this.vehicles.switchMode(next, this.tractor.position, this.tractor.heading);
+  /**
+   * how: 'summon' (number keys/buttons: bring that vehicle to you), 'enter' (walk-up: get in where it is parked),
+   * 'stay' (the manager already changed mode; only refresh camera and HUD).
+   */
+  private switchVehicleMode(next: VehicleMode, showFeedback = true, how: 'summon' | 'enter' | 'stay' = 'summon'): void {
+    let toast = '';
+    if (how === 'summon') {
+      toast = this.vehicles.switchMode(next, this.tractor.position, this.tractor.heading).toast;
+    } else if (how === 'enter' && next !== 'foot') {
+      this.vehicles.enter(next);
+    }
     const tel = this.vehicles.getTelemetry(this.tractor.position, this.tractor.heading, this.tractor.speed);
     this.camDist = tel.camDist;
     this.camPitch = tel.camPitchDefault;
@@ -2379,7 +2487,8 @@ class ScorpionGame {
       unimog: 'btn-veh-unimog',
       bike: 'btn-veh-bike',
       foot: 'btn-veh-foot',
-      boat: 'btn-veh-boat'
+      boat: 'btn-veh-boat',
+      car: 'btn-veh-car'
     };
     (Object.keys(vehBtnMap) as VehicleMode[]).forEach((m) => {
       document.getElementById(vehBtnMap[m])?.classList.toggle('active', m === next);
@@ -2397,12 +2506,14 @@ class ScorpionGame {
     } else if (next === 'bike') {
       this.activeToolName.textContent = 'Touring Bike · [Shift] Sprint · [H] Bell';
     } else if (next === 'foot') {
-      this.activeToolName.textContent = 'On Foot · [Shift] Jog · [Space] Jump';
+      this.activeToolName.textContent = 'On foot · [Shift] Jog · [Space] Jump · [E] Get in';
     } else if (next === 'boat') {
-      this.activeToolName.textContent = 'Electric Launch · [Shift] Full Throttle';
+      this.activeToolName.textContent = 'Electric Launch · [Shift] Full Throttle · [E] Get out at the pier';
+    } else if (next === 'car') {
+      this.activeToolName.textContent = 'Your car · [Space] Handbrake · [L] Lights · [E] Get out';
     }
     this.snapCameraToTractor();
-    if (showFeedback) this.showToast(res.toast);
+    if (showFeedback && toast) this.showToast(toast);
   }
 
   private updateHUD(dt: number): void {
@@ -2819,8 +2930,9 @@ class ScorpionGame {
       throttle: input.throttle,
       steer: input.steer,
       boost: input.boost,
-      jump: this.keys.has('Space')
+      jump: input.actionHeld // Space / gamepad A: jump on foot, handbrake in the car
     });
+    this.vehicles.cullParked(this.camera.position);
     this.propMgr.syncMeshes(dt, this.farm.trailerDeckY);
 
     const activePos = this.vehicles.getActivePosition(this.tractor.position);
@@ -2888,10 +3000,11 @@ class ScorpionGame {
       this.updateRackAndPrompts();
       this.updateHUD(dt);
       const isSilentMode = this.vehicles.mode === 'bike' || this.vehicles.mode === 'foot';
+      const isCar = this.vehicles.mode === 'car';
       const surface = this.vehicles.mode === 'boat' ? 'water' : getSurfaceType(activePos.x, activePos.z);
       const carriedLoadNorm = this.vehicles.mode === 'scorpion' ? Math.min(1, this.tractor.getCarriedMassKg() / 1600) : 0;
       this.audio.updateContinuous(
-        isSilentMode ? 0 : activeSpeed / (this.vehicles.mode === 'unimog' ? 18 : 12),
+        isSilentMode ? 0 : isCar ? this.vehicles.car.rpm * 1.15 : activeSpeed / (this.vehicles.mode === 'unimog' ? 18 : 12),
         isSilentMode ? 0 : input.throttle,
         this.vehicles.mode === 'scorpion' ? this.tractor.hydroLoad : 0,
         this.vehicles.mode === 'scorpion' ? this.tractor.squeezePressure : 0,

@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { buildElectricLaunch, createWakeFoamTexture, type LaunchModel } from './boatModel';
+import { mergeStaticMeshes } from './meshMerge';
+import { PersonalCar } from './personalCar';
 import {
   DAIRY_BARN_CENTER,
   getDrivableGroundY,
@@ -13,7 +15,32 @@ import {
   WORLD_MIN_Z
 } from './terrain';
 
-export type VehicleMode = 'scorpion' | 'unimog' | 'bike' | 'foot' | 'boat';
+export type VehicleMode = 'scorpion' | 'unimog' | 'bike' | 'foot' | 'boat' | 'car';
+
+/** A parking spot: world x/z (metres) and heading (radians, 0 = facing north / -Z). */
+export interface Spot {
+  x: number;
+  z: number;
+  heading: number;
+}
+
+// --- Explore workstream: where things live in the open world -------------------------------------------
+// "Home" is a generic spot in Wimpasing beside the home yard lane (not any particular real building).
+export const HOME_CAR_SPOT: Spot = { x: -314.0, z: 916.6, heading: -Math.PI / 2 };
+export const HOME_FOOT_SPOT: Spot = { x: -321.5, z: 913.2, heading: -Math.PI / 2 - 0.55 };
+export const HOME_BIKE_SPOT: Spot = { x: -322.8, z: 916.4, heading: Math.PI };
+// The Scorpion and the Unimog live in the Weipertshausen dairy farm yard (south-east courtyard of the barn).
+export const DAIRY_SCORPION_SPOT: Spot = { x: 577.5, z: -704.5, heading: 0.28 };
+export const DAIRY_UNIMOG_SPOT: Spot = { x: 566.0, z: -700.0, heading: 0.1 };
+
+/** What you can walk up to and get into. */
+export interface NearbyVehicle {
+  mode: Exclude<VehicleMode, 'foot'>;
+  dist: number;
+  label: string;
+}
+
+const PARKED_CULL_DIST = 650;
 
 export interface ExplorerInput {
   throttle: number; // -1..1
@@ -59,17 +86,21 @@ export class ExplorerVehicleManager {
   public readonly bikeGroup = new THREE.Group();
   public readonly footGroup = new THREE.Group();
   public readonly boatGroup = new THREE.Group();
+  /** Your own estate car (see personalCar.ts). */
+  public readonly car = new PersonalCar();
+  /** Set when the car hits something hard (impact speed in m/s). */
+  public onCarImpact: ((speedMs: number) => void) | null = null;
 
-  private unimogPos = new THREE.Vector3(-296, 50, 916);
-  private unimogHeading = -Math.PI / 2;
+  private unimogPos = new THREE.Vector3(DAIRY_UNIMOG_SPOT.x, 50, DAIRY_UNIMOG_SPOT.z);
+  private unimogHeading = DAIRY_UNIMOG_SPOT.heading;
   private unimogSpeed = 0;
   private unimogSteer = 0;
   private unimogWheels: THREE.Object3D[] = [];
   private unimogHeadlights: THREE.SpotLight[] = [];
   private unimogHeadlightMat!: THREE.MeshStandardMaterial;
 
-  private bikePos = new THREE.Vector3(-302, 50, 912);
-  private bikeHeading = -Math.PI / 2;
+  private bikePos = new THREE.Vector3(HOME_BIKE_SPOT.x, 50, HOME_BIKE_SPOT.z);
+  private bikeHeading = HOME_BIKE_SPOT.heading;
   private bikeSpeed = 0;
   private bikeSteer = 0;
   private bikeLean = 0;
@@ -78,8 +109,8 @@ export class ExplorerVehicleManager {
   private bikeBodyTilt = new THREE.Group();
   private bikePedalPhase = 0;
 
-  private footPos = new THREE.Vector3(-304, 50, 908);
-  private footHeading = 0;
+  private footPos = new THREE.Vector3(HOME_FOOT_SPOT.x, 50, HOME_FOOT_SPOT.z);
+  private footHeading = HOME_FOOT_SPOT.heading;
   private footSpeed = 0;
   private footVelY = 0;
   private footGrounded = true;
@@ -113,12 +144,18 @@ export class ExplorerVehicleManager {
   };
 
   private obstacles: ObstacleObb[] = [];
+  private nightAmount = 0;
+  private carLightsOn = false;
 
   constructor(scene: THREE.Scene) {
     this.buildUnimogMesh();
     this.buildBikeMesh();
     this.buildFootMesh();
     this.buildBoatMesh();
+    // Parked vehicles are now always in the world, so bake their static parts per material (wheels/limbs stay animated)
+    mergeStaticMeshes(this.unimogGroup);
+    mergeStaticMeshes(this.bikeGroup);
+    mergeStaticMeshes(this.footGroup);
 
     // Place initial grounded positions
     this.unimogPos.y = getDrivableGroundY(this.unimogPos.x, this.unimogPos.z);
@@ -126,15 +163,20 @@ export class ExplorerVehicleManager {
     this.footPos.y = getDrivableGroundY(this.footPos.x, this.footPos.z);
     this.boatPos.y = WATER_LEVEL;
 
-    this.unimogGroup.visible = false;
-    this.bikeGroup.visible = false;
+    this.car.place(HOME_CAR_SPOT.x, HOME_CAR_SPOT.z, HOME_CAR_SPOT.heading);
+    this.syncUnimogVisuals(0);
+    this.syncBikeVisuals(0);
+    this.syncFootVisuals(0);
+    // Parked vehicles stay where you left them (visible, culled by distance); only the walker hides while driving.
+    this.unimogGroup.visible = true;
+    this.bikeGroup.visible = true;
     this.footGroup.visible = false;
     // Always keep the wooden motorboat visibly moored off Sebald Pier so you can spot it from shore!
     this.boatGroup.visible = true;
     this.boatGroup.position.copy(this.boatPos);
     this.boatGroup.rotation.y = this.boatHeading;
 
-    scene.add(this.unimogGroup, this.bikeGroup, this.footGroup, this.boatGroup, this.boatWakeGroup);
+    scene.add(this.unimogGroup, this.bikeGroup, this.footGroup, this.boatGroup, this.boatWakeGroup, this.car.group);
   }
 
   public setBuildingObstacles(obbs: ObstacleObb[]): void {
@@ -142,16 +184,213 @@ export class ExplorerVehicleManager {
   }
 
   public setNightMode(nightAmount: number): void {
-    const on = nightAmount > 0.25;
-    if (this.unimogHeadlightMat) {
-      this.unimogHeadlightMat.emissiveIntensity = on ? 2.6 : 0.2;
-    }
-    for (const sl of this.unimogHeadlights) {
-      sl.intensity = on ? nightAmount * 55 : 0;
-    }
+    this.nightAmount = nightAmount;
     if (this.boatLampMat) {
       this.boatLampMat.emissiveIntensity = 0.2 + nightAmount * 2.4;
     }
+    this.refreshHeadlights();
+  }
+
+  /** [L] in the car: dipped headlights on/off (they come on by themselves at night). */
+  public toggleCarLights(): boolean {
+    this.carLightsOn = !this.carLightsOn;
+    this.refreshHeadlights();
+    return this.carLightsOn || this.nightAmount > 0.25;
+  }
+
+  private refreshHeadlights(): void {
+    const night = this.nightAmount > 0.25;
+    const unimogOn = this.mode === 'unimog' && night;
+    const carOn = this.mode === 'car' && (night || this.carLightsOn);
+    if (this.unimogHeadlightMat) this.unimogHeadlightMat.emissiveIntensity = unimogOn ? 2.6 : 0.2;
+    this.car.lightsOn = carOn;
+    this.car.refreshLamps(this.mode === 'car');
+    const intensity = unimogOn || carOn ? Math.max(0.45, this.nightAmount) * 55 : 0;
+    for (const sl of this.unimogHeadlights) sl.intensity = intensity;
+  }
+
+  /**
+   * One pair of headlight spot lights is shared by the Unimog and the car: whichever you drive carries them.
+   * Moving lights between parents keeps the scene's light count fixed (no shader recompiles).
+   */
+  private mountHeadlights(): void {
+    const onCar = this.mode === 'car';
+    this.refreshHeadlights();
+    this.unimogHeadlights.forEach((sl, i) => {
+      const sx = i === 0 ? -0.72 : 0.72;
+      if (onCar) {
+        this.car.lightMount.add(sl, sl.target);
+        sl.position.set(sx * 0.85, 0, -0.1);
+        sl.target.position.set(sx * 0.6, -0.9, -18);
+        sl.angle = Math.PI / 4.6;
+        sl.distance = 55;
+      } else {
+        this.unimogGroup.add(sl, sl.target);
+        sl.position.set(sx, 1.3, -2.1);
+        sl.target.position.set(sx, 0.2, -16);
+        sl.angle = Math.PI / 4;
+        sl.distance = 38;
+      }
+    });
+  }
+
+  /** Get into a vehicle exactly where it is parked (walk-up interaction). */
+  public enter(next: Exclude<VehicleMode, 'foot'>): void {
+    this.mode = next;
+    this.footGroup.visible = false;
+    this.footSpeed = 0;
+    this.car.setDriverVisible(next === 'car');
+    this.car.refreshLamps(next === 'car');
+    this.mountHeadlights();
+    if (next === 'boat') this.boatSpeed = 0;
+  }
+
+  /**
+   * Step out of the current vehicle onto the ground beside its door (driver side), leaving it parked.
+   * Returns false if there is nowhere sensible to stand (e.g. the boat far out on the lake).
+   */
+  public exitToFoot(scorpionPos: THREE.Vector3, scorpionHeading: number): boolean {
+    const m = this.mode;
+    if (m === 'foot') return false;
+    const pos = this.getActivePosition(scorpionPos).clone();
+    const h = this.getActiveHeading(scorpionHeading);
+    if (m === 'boat') {
+      const shore = getShorelineX(pos.z);
+      const pierDist = Math.hypot(pos.x - SEBALD_PIER.westX, pos.z - SEBALD_PIER.z);
+      if (pierDist > 45 && shore - pos.x > 40) return false;
+      this.mode = 'foot';
+      this.boatSpeed = 0;
+      if (pierDist <= 45) {
+        this.placeFoot(SEBALD_PIER.westX + 4, SEBALD_PIER.z, -Math.PI / 2);
+      } else {
+        this.placeFoot(shore + 6, pos.z, -Math.PI / 2);
+      }
+      this.car.setDriverVisible(false);
+      return true;
+    }
+    // Left-hand drive: the door is on the left (-right vector). Distances from the vehicle's centre line.
+    const side = m === 'scorpion' ? 2.6 : m === 'unimog' ? 1.85 : m === 'car' ? 1.75 : 0.85;
+    const rightX = Math.cos(h);
+    const rightZ = -Math.sin(h);
+    const fwdX = -Math.sin(h);
+    const fwdZ = -Math.cos(h);
+    const doorFwd = m === 'car' ? -0.2 : m === 'scorpion' ? -0.3 : 0;
+    const candidates: [number, number, number][] = [
+      [-side, doorFwd, h + Math.PI / 2],
+      [side, doorFwd, h - Math.PI / 2],
+      [0, m === 'scorpion' ? 5.2 : m === 'car' ? 3.3 : 2.8, h + Math.PI]
+    ];
+    let best: [number, number, number] | null = null;
+    let bestMove = Infinity;
+    const probe = new THREE.Vector3();
+    for (const [s, f, fh] of candidates) {
+      const x = pos.x + rightX * s + fwdX * f;
+      const z = pos.z + rightZ * s + fwdZ * f;
+      probe.set(x, 0, z);
+      this.resolveHorizontalObstacles(probe, 0.42);
+      const moved = Math.hypot(probe.x - x, probe.z - z);
+      if (moved < 0.05) {
+        best = [x, z, fh];
+        break;
+      }
+      if (moved < bestMove) {
+        bestMove = moved;
+        best = [probe.x, probe.z, fh];
+      }
+    }
+    if (m === 'car') {
+      this.car.speed = 0;
+      this.car.setDriverVisible(false);
+      this.car.refreshLamps(false);
+    }
+    if (m === 'unimog') this.unimogSpeed = 0;
+    if (m === 'bike') this.bikeSpeed = 0;
+    this.mode = 'foot';
+    // Face away from the door, then turn slightly back toward the vehicle so the camera frames both
+    const [fx, fz, fh] = best!;
+    this.placeFoot(fx, fz, fh);
+    this.mountHeadlights();
+    return true;
+  }
+
+  private placeFoot(x: number, z: number, heading: number): void {
+    this.footPos.set(x, 0, z);
+    this.resolveHorizontalObstacles(this.footPos, 0.42);
+    this.footPos.y = getDrivableGroundY(this.footPos.x, this.footPos.z);
+    this.footHeading = heading;
+    this.footSpeed = 0;
+    this.footVelY = 0;
+    this.footGrounded = true;
+    this.footGroup.visible = true;
+    this.syncFootVisuals(0);
+  }
+
+  /** Nearest vehicle you could get into from where you stand (on foot), or null. */
+  public findNearbyVehicle(scorpionPos: THREE.Vector3, scorpionHeading: number): NearbyVehicle | null {
+    if (this.mode !== 'foot') return null;
+    const p = this.footPos;
+    const opts: NearbyVehicle[] = [];
+    const push = (mode: NearbyVehicle['mode'], x: number, z: number, reach: number, label: string): void => {
+      const d = Math.hypot(p.x - x, p.z - z);
+      if (d < reach) opts.push({ mode, dist: d / reach, label });
+    };
+    push('car', this.car.pos.x, this.car.pos.z, 4.2, 'your car');
+    push('bike', this.bikePos.x, this.bikePos.z, 2.2, 'the bike');
+    push('unimog', this.unimogPos.x, this.unimogPos.z, 4.0, 'the Unimog');
+    // Scorpion: measure to the cab (left of centre)
+    const cabX = scorpionPos.x - Math.cos(scorpionHeading) * 0.6;
+    const cabZ = scorpionPos.z + Math.sin(scorpionHeading) * 0.6;
+    push('scorpion', cabX, cabZ, 5.0, 'the Scorpion');
+    // Boat: reachable from the pier end (or the shore) when moored close by
+    const dBoat = Math.hypot(p.x - this.boatPos.x, p.z - this.boatPos.z);
+    const dPierEnd = Math.hypot(p.x - SEBALD_PIER.westX, p.z - SEBALD_PIER.z);
+    if (dBoat < 12) opts.push({ mode: 'boat', dist: dBoat / 12, label: 'the boat' });
+    else if (dPierEnd < 10) opts.push({ mode: 'boat', dist: 0.99, label: 'the boat' });
+    if (opts.length === 0) return null;
+    opts.sort((a, b) => a.dist - b.dist);
+    return opts[0];
+  }
+
+  /** Called when boarding from the pier while the boat is out on the lake: bring it back to its mooring. */
+  public recallBoatToPier(): void {
+    const d = Math.hypot(this.footPos.x - this.boatPos.x, this.footPos.z - this.boatPos.z);
+    if (d < 12) return;
+    this.boatPos.set(SEBALD_PIER.westX - 18, WATER_LEVEL, SEBALD_PIER.z + 14);
+    this.boatHeading = Math.PI * 0.5;
+    this.boatSpeed = 0;
+    this.boatGroup.position.copy(this.boatPos);
+    this.boatGroup.rotation.y = this.boatHeading;
+  }
+
+  /** Put the parked car / Unimog / bike / walker at a spot without driving them (start of a session). */
+  public park(which: 'car' | 'unimog' | 'bike' | 'foot', spot: Spot): void {
+    if (which === 'car') {
+      this.car.place(spot.x, spot.z, spot.heading);
+    } else if (which === 'unimog') {
+      this.unimogPos.set(spot.x, getDrivableGroundY(spot.x, spot.z), spot.z);
+      this.unimogHeading = spot.heading;
+      this.unimogSpeed = 0;
+      this.syncUnimogVisuals(0);
+    } else if (which === 'bike') {
+      this.bikePos.set(spot.x, getDrivableGroundY(spot.x, spot.z), spot.z);
+      this.bikeHeading = spot.heading;
+      this.bikeSpeed = 0;
+      this.bikeLean = 0;
+      this.syncBikeVisuals(0);
+    } else {
+      // Parking the walker means you are the walker: leave whatever you were driving where it is.
+      if (this.mode === 'car') this.car.speed = 0;
+      this.mode = 'foot';
+      this.car.setDriverVisible(false);
+      this.car.refreshLamps(false);
+      this.placeFoot(spot.x, spot.z, spot.heading);
+      this.mountHeadlights();
+    }
+  }
+
+  /** Where the parked vehicles are (for the minimap). */
+  public getParkedPositions(): { car: THREE.Vector3; unimog: THREE.Vector3; bike: THREE.Vector3; boat: THREE.Vector3 } {
+    return { car: this.car.pos, unimog: this.unimogPos, bike: this.bikePos, boat: this.boatPos };
   }
 
   public switchMode(
@@ -164,10 +403,11 @@ export class ExplorerVehicleManager {
     const wasBoat = this.mode === 'boat';
 
     this.mode = next;
-    this.unimogGroup.visible = next === 'unimog';
-    this.bikeGroup.visible = next === 'bike';
     this.footGroup.visible = next === 'foot';
     this.boatGroup.visible = true; // Boat always stays visible on Starnberger See!
+    this.car.setDriverVisible(next === 'car');
+    this.car.refreshLamps(next === 'car');
+    this.mountHeadlights();
 
     if (next === 'scorpion') {
       return {
@@ -217,6 +457,16 @@ export class ExplorerVehicleManager {
       landZ = prevPos.z - Math.sin(prevHeading) * 2.4;
     }
 
+    if (next === 'car') {
+      const probe = new THREE.Vector3(landX, 0, landZ);
+      this.resolveHorizontalObstacles(probe, 1.3);
+      this.car.place(probe.x, probe.z, landH);
+      return {
+        toast: 'Your car',
+        spawnPos: this.car.pos.clone(),
+        spawnHeading: landH
+      };
+    }
     if (next === 'unimog') {
       this.unimogPos.set(landX, 0, landZ);
       this.resolveHorizontalObstacles(this.unimogPos, 1.35);
@@ -262,7 +512,9 @@ export class ExplorerVehicleManager {
 
   public teleportActive(x: number, z: number, heading: number): void {
     const y = getDrivableGroundY(x, z);
-    if (this.mode === 'unimog') {
+    if (this.mode === 'car') {
+      this.car.place(x, z, heading);
+    } else if (this.mode === 'unimog') {
       this.unimogPos.set(x, y, z);
       this.unimogHeading = heading;
       this.unimogSpeed = 0;
@@ -291,6 +543,7 @@ export class ExplorerVehicleManager {
   }
 
   public getActivePosition(scorpionPos: THREE.Vector3): THREE.Vector3 {
+    if (this.mode === 'car') return this.car.pos;
     if (this.mode === 'unimog') return this.unimogPos;
     if (this.mode === 'bike') return this.bikePos;
     if (this.mode === 'foot') return this.footPos;
@@ -299,6 +552,7 @@ export class ExplorerVehicleManager {
   }
 
   public getActiveHeading(scorpionHeading: number): number {
+    if (this.mode === 'car') return this.car.heading;
     if (this.mode === 'unimog') return this.unimogHeading;
     if (this.mode === 'bike') return this.bikeHeading;
     if (this.mode === 'foot') return this.footHeading;
@@ -307,6 +561,7 @@ export class ExplorerVehicleManager {
   }
 
   public getActiveSpeedMs(scorpionSpeedMs: number): number {
+    if (this.mode === 'car') return this.car.speed;
     if (this.mode === 'unimog') return this.unimogSpeed;
     if (this.mode === 'bike') return this.bikeSpeed;
     if (this.mode === 'foot') return this.footSpeed;
@@ -316,6 +571,18 @@ export class ExplorerVehicleManager {
 
   public getTelemetry(scorpionPos: THREE.Vector3, scorpionHeading: number, scorpionSpeedMs: number): VehicleTelemetry {
     const t = this._telemetry;
+    if (this.mode === 'car') {
+      t.mode = 'car';
+      t.pos = this.car.pos;
+      t.heading = this.car.heading;
+      t.speedMs = this.car.speed;
+      this._eyePos.set(this.car.pos.x, this.car.pos.y + 1.25, this.car.pos.z);
+      t.camDist = 7.6;
+      t.camHeight = 1.55;
+      t.camPitchDefault = 0.2;
+      t.label = 'Estate car';
+      return t;
+    }
     if (this.mode === 'unimog') {
       t.mode = 'unimog';
       t.pos = this.unimogPos;
@@ -487,6 +754,14 @@ export class ExplorerVehicleManager {
     return hit;
   }
 
+  /** Hide parked vehicles that are far from the camera (cheap distance culling). */
+  public cullParked(viewPos: THREE.Vector3): void {
+    const far = (p: THREE.Vector3) => Math.hypot(p.x - viewPos.x, p.z - viewPos.z) > PARKED_CULL_DIST;
+    this.unimogGroup.visible = this.mode === 'unimog' || !far(this.unimogPos);
+    this.bikeGroup.visible = this.mode === 'bike' || !far(this.bikePos);
+    this.car.group.visible = this.mode === 'car' || !far(this.car.pos);
+  }
+
   public update(dt: number, elapsed: number, input: ExplorerInput): void {
     const stepDt = Math.min(Math.max(dt, 0), 0.1);
     // Always gently bob the moored wooden boat even when driving on land!
@@ -497,7 +772,12 @@ export class ExplorerVehicleManager {
       this.boatWakeGroup.visible = false;
     }
 
-    if (this.mode === 'unimog') {
+    if (this.mode === 'car') {
+      const impact = this.car.update(stepDt, { throttle: input.throttle, steer: input.steer, handbrake: input.jump }, (p, r) =>
+        this.resolveHorizontalObstacles(p, r)
+      );
+      if (impact > 0) this.onCarImpact?.(impact);
+    } else if (this.mode === 'unimog') {
       this.updateUnimog(stepDt, input);
     } else if (this.mode === 'bike') {
       this.updateBike(stepDt, input);
