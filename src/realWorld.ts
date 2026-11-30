@@ -3114,7 +3114,7 @@ export class RealMuensingWorld {
     const leafDark = new THREE.MeshStandardMaterial({ color: 0x3a672a, roughness: 0.9 });
     const leafMid = new THREE.MeshStandardMaterial({ color: 0x4d8035, roughness: 0.87 });
     const leafSun = new THREE.MeshStandardMaterial({ color: 0x689a42, roughness: 0.84 });
-    for (const m of [leafDark, leafMid, leafSun]) applyFoliageSeason(m, 'broadleaf', { allLeaf: true }); // Nature workstream
+    for (const m of [leafDark, leafMid, leafSun]) applyFoliageSeason(m, 'broadleaf', { allLeaf: true, treeSeed: 12 }); // Nature workstream
     const ironMat = new THREE.MeshStandardMaterial({ color: 0x262b2e, roughness: 0.5, metalness: 0.65 });
 
     const treeSpots: [number, number][] = [

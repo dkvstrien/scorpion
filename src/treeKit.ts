@@ -487,7 +487,16 @@ export function createFoliageMaterial(
 export function applyFoliageSeason(
   mat: THREE.MeshStandardMaterial,
   kind: FoliageSeasonKind,
-  opts: { allLeaf?: boolean; swayScale?: number; pivotY?: number } = {}
+  opts: {
+    allLeaf?: boolean;
+    swayScale?: number;
+    pivotY?: number;
+    /**
+     * How a crown made of several meshes/instances gets ONE colour per tree: 'instance' seeds from the
+     * instance index (parallel InstancedMeshes, one per lobe), a number seeds from a grid of that size (m).
+     */
+    treeSeed?: 'instance' | number;
+  } = {}
 ): THREE.MeshStandardMaterial {
   const allLeaf = !!opts.allLeaf || !mat.vertexColors;
   const sway = opts.swayScale ?? 0;
@@ -497,7 +506,9 @@ export function applyFoliageSeason(
     ...(mat.defines ?? {}),
     FW_KIND: KIND_ID[kind],
     ...(allLeaf ? { FW_ALL_LEAF: '' } : {}),
-    ...(sway > 0 ? { FW_SWAY: '' } : {})
+    ...(sway > 0 ? { FW_SWAY: '' } : {}),
+    ...(opts.treeSeed === 'instance' ? { FW_SEED_INSTANCE: '' } : {}),
+    ...(typeof opts.treeSeed === 'number' ? { FW_SEED_GRID: opts.treeSeed.toFixed(2) } : {})
   };
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uTime = foliageWind.uTime;
@@ -524,7 +535,14 @@ export function applyFoliageSeason(
           transformed.z += (cos(fwPh * 0.83 + 1.3) * 0.6 + sin(fwPh * 3.3 + position.x) * 0.18 * uWind) * fwA;
         #endif
         vec3 fwOrigin = fwM[3].xyz;
-        vFwSeed = fract(sin(fwOrigin.x * 0.1731 + fwOrigin.z * 0.2443) * 4375.85);
+        #if defined(FW_SEED_INSTANCE) && defined(USE_INSTANCING)
+          vFwSeed = fract(sin(float(gl_InstanceID) * 12.9898 + 4.1) * 43758.5453);
+        #elif defined(FW_SEED_GRID)
+          vec2 fwCell = floor(fwOrigin.xz / FW_SEED_GRID);
+          vFwSeed = fract(sin(fwCell.x * 17.31 + fwCell.y * 24.43) * 4375.85);
+        #else
+          vFwSeed = fract(sin(fwOrigin.x * 0.1731 + fwOrigin.z * 0.2443) * 4375.85);
+        #endif
         vFwW = (fwM * vec4(transformed, 1.0)).xyz;
         vFwUp = normalize(mat3(fwM) * objectNormal).y;
         #ifdef FW_ALL_LEAF
@@ -606,6 +624,6 @@ export function applyFoliageSeason(
         }`
       );
   };
-  mat.customProgramCacheKey = () => `foliage-${swayScale}-${pivot}-${kind}-${allLeaf ? 1 : 0}-s4`;
+  mat.customProgramCacheKey = () => `foliage-${swayScale}-${pivot}-${kind}-${allLeaf ? 1 : 0}-${opts.treeSeed ?? 'o'}-s4`;
   return mat;
 }

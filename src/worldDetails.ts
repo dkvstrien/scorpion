@@ -973,7 +973,7 @@ export function buildBavarianWorldDetails(scene: THREE.Scene): void {
   const fCrownSideGeo = new THREE.DodecahedronGeometry(1.25, 1);
   const fCrownTopGeo = new THREE.DodecahedronGeometry(1.15, 1);
   const fCrownMat = new THREE.MeshStandardMaterial({ roughness: 0.87 });
-  applyFoliageSeason(fCrownMat, 'fruit', { allLeaf: true }); // Nature workstream
+  applyFoliageSeason(fCrownMat, 'fruit', { allLeaf: true, treeSeed: 'instance' }); // Nature workstream
   const fTrunks = new THREE.InstancedMesh(fTrunkGeo, fTrunkMat, orchardSpots.length);
   const fCrownsMain = new THREE.InstancedMesh(fCrownMainGeo, fCrownMat, orchardSpots.length);
   const fCrownsSide = new THREE.InstancedMesh(fCrownSideGeo, fCrownMat, orchardSpots.length);
