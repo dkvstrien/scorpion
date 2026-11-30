@@ -86,8 +86,8 @@ function colourBakeKey(mat: THREE.Material): string | null {
       r.fog,
       r.wireframe,
       r.flatShading,
-      r.roughness,
-      r.metalness,
+      qRough(r.roughness),
+      qMetal(r.metalness),
       r.envMapIntensity,
       r.envMap?.uuid,
       r.shininess,
@@ -106,11 +106,19 @@ function colourBakeKey(mat: THREE.Material): string | null {
   return key;
 }
 
+// Roughness/metalness are snapped to small steps when colour-baking (0.88 vs 0.92 roughness is invisible), so
+// far more parts can share one draw call.
+const qRough = (v: unknown): unknown => (typeof v === 'number' ? Math.round(v * 10) / 10 : v);
+const qMetal = (v: unknown): unknown => (typeof v === 'number' ? Math.round(v * 4) / 4 : v);
+
 function bakedMaterialFor(mat: THREE.Material, key: string): THREE.Material {
   let out = bakedMats.get(key);
   if (!out) {
     out = mat.clone();
     (out as THREE.MeshStandardMaterial).color.setRGB(1, 1, 1);
+    const o = out as unknown as Record<string, unknown>;
+    if (typeof o.roughness === 'number') o.roughness = qRough(o.roughness);
+    if (typeof o.metalness === 'number') o.metalness = qMetal(o.metalness);
     out.vertexColors = true;
     out.name = 'baked:' + (mat.name || mat.type);
     bakedMats.set(key, out);
