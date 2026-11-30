@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { bakeStaticChunks } from './meshMerge';
 import {
   FARM_YARD_CENTER,
   getShorelineX,
@@ -215,6 +216,14 @@ function makeTimetableTexture(): THREE.CanvasTexture {
 export const FLECKVIEH_COWS: THREE.Object3D[] = [];
 
 export function buildBavarianWorldDetails(scene: THREE.Scene): void {
+  // Perf: everything here is static scenery, so bake it into merged per-cell meshes (hundreds of
+  // hay huts, cows, shrines, bus stops... were ~1,300 draw calls) with far cells distance-culled.
+  const first = scene.children.length;
+  buildWorldDetailsInner(scene);
+  bakeStaticChunks(scene, scene.children.slice(first), { name: 'worldDetailsBaked', cellSize: 400, smallDist: 420 });
+}
+
+function buildWorldDetailsInner(scene: THREE.Scene): void {
   const dummy = new THREE.Object3D();
   const col = new THREE.Color();
 

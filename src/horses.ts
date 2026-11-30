@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { buildFences } from './fences';
+import { mergeStaticMeshes, registerDistanceCull } from './meshMerge';
 
 /**
  * Haflinger horse paddock: chestnut horses with flaxen manes (the classic Bavarian/Tyrolean breed) and a
@@ -115,6 +116,9 @@ function buildHorse(m: Mats, blaze: boolean): Omit<HorseRig, 'x' | 'z' | 'headin
     add(knee, new THREE.CylinderGeometry(0.075, 0.065, 0.09, 8), m.hoof, 0, -0.5, 0);
     legs.push({ hip, knee, phase });
   }
+  // Perf: ~27 meshes per horse -> ~15 draw calls. Every animated pivot is kept; the head and lower tail
+  // never move relative to their parent pivot, so they are baked into it.
+  mergeStaticMeshes(root, [neck, tail, ...legs.flatMap((l) => [l.hip, l.knee])], { colourBake: true, flatten: true });
   return { root, neck, tail, legs };
 }
 
@@ -172,6 +176,7 @@ export class HaflingerPaddock {
       this.horses.push(h);
     }
     scene.add(this.group);
+    registerDistanceCull(this.group, 380, { x: this.cx, z: this.cz, r: 40 }); // perf: the herd is hidden when the camera is far away
   }
 
   get center(): { x: number; z: number } {

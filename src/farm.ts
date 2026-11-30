@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import * as CANNON from 'cannon-es';
+import { bakeStaticChunks } from './meshMerge';
 import {
   createBarnWoodTexture,
   createConcreteTexture,
@@ -64,6 +65,7 @@ export class FarmEnvironment {
 
   constructor(scene: THREE.Scene, world: CANNON.World, groundMat: CANNON.Material) {
     this.buildTerrainAndApron(scene, world, groundMat);
+    const firstFarmChild = scene.children.length; // perf: everything after the terrain gets baked below
     this.buildBoundaries(scene, world, groundMat);
     this.buildHayBarn(scene, world, groundMat);
     this.buildSilageClamp(scene, world, groundMat);
@@ -74,6 +76,20 @@ export class FarmEnvironment {
     this.buildScrapSkip(scene, world, groundMat);
     this.buildWorkshopAndToolShed(scene, world, groundMat);
     this.buildFarmPond(scene);
+
+    // Perf: bake the home farm's static walls, posts, silos, trailer and workshop into a few merged meshes.
+    // Camera occluders (raycast), tool-rack stands/rings, zone hints and the swimming ducks stay as they are.
+    bakeStaticChunks(scene, scene.children.slice(firstFarmChild), {
+      name: 'homeFarmBaked',
+      farDist: 0,
+      smallDist: 420,
+      keep: [
+        ...this.camOccluders,
+        ...this.ducks.map((d) => d.group),
+        ...this.rackSpots.flatMap((r) => [r.standMesh, r.ringMesh]),
+        ...this.zones.map((z) => z.hintMesh)
+      ]
+    });
   }
 
   public setHintsVisible(show: boolean): void {

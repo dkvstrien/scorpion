@@ -25,6 +25,7 @@ import { DEMO_SITE_CENTER, DestructionManager } from './destruction';
 import { TireTrackSystem } from './tracks';
 import { MiniMapMarker, MuensingMiniMap } from './minimap';
 import { createSkyEnvTexture } from './textures';
+import { updateStaticCulling } from './meshMerge'; // perf workstream
 import {
   getTerrainHeight,
   DAIRY_BARN_CENTER,
@@ -341,7 +342,7 @@ class ScorpionGame {
   constructor() {
     const canvas = document.getElementById('game-canvas') as HTMLCanvasElement;
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5)); // perf workstream
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -743,7 +744,8 @@ class ScorpionGame {
 
   private applySettings(): void {
     const q = this.settings.quality;
-    const maxDpr = q === 'high' ? 2 : q === 'medium' ? 1.5 : 1;
+    // perf workstream: the game is fill-rate bound on Retina screens (DPR 2: ~29 fps, 1.5: ~40 fps on a MacBook Air)
+    const maxDpr = q === 'high' ? 1.5 : q === 'medium' ? 1.25 : 1;
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxDpr));
     const shadowSize = q === 'high' ? 2048 : q === 'medium' ? 1024 : 512;
     if (this.sunLight.shadow.mapSize.width !== shadowSize) {
@@ -2949,6 +2951,7 @@ class ScorpionGame {
       this.camera.position.set(this.debugCam[0], this.debugCam[1], this.debugCam[2]);
       this.camera.lookAt(this.debugCam[3], this.debugCam[4], this.debugCam[5]);
     }
+    updateStaticCulling(this.camera.position); // perf workstream: throttled distance culling of baked scenery
     this.renderer.render(this.scene, this.camera);
   };
 
@@ -3044,6 +3047,7 @@ class ScorpionGame {
         this.discoveries.resetSecrets();
         this.refreshDiscoveryUI();
       },
+      debugRenderer: () => this.renderer, // perf workstream
       activePos: () => {
         const p = this.vehicles.getActivePosition(this.tractor.chassisBody.position as unknown as THREE.Vector3);
         return [p.x, p.y, p.z];
