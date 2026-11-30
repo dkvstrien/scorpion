@@ -20,6 +20,7 @@ import { RealMuensingWorld } from './realWorld';
 import { ExplorerVehicleManager, VehicleMode } from './vehicles';
 import { BavarianWeatherSystem, WeatherPreset } from './weather';
 import { BavarianDiscoveryTracker } from './discoveries';
+import { appendSecretsJournal, EasterEggs } from './easterEggs'; // [quill/eggs]
 import { DEMO_SITE_CENTER, DestructionManager } from './destruction';
 import { TireTrackSystem } from './tracks';
 import { MiniMapMarker, MuensingMiniMap } from './minimap';
@@ -230,6 +231,7 @@ class ScorpionGame {
   private timeOfDay: TimeOfDay = 'afternoon';
   private weather!: BavarianWeatherSystem;
   private discoveries = new BavarianDiscoveryTracker();
+  private easterEggs!: EasterEggs; // [quill/eggs]
   private activeContractId: ContractId = 'yard_shift';
   private career: CareerStats = loadCareer();
   private damagedCount = 0;
@@ -417,6 +419,15 @@ class ScorpionGame {
     this.vehicles = new ExplorerVehicleManager(this.scene);
     this.vehicles.setBuildingObstacles(this.realWorld.buildingObbs);
     this.weather = new BavarianWeatherSystem(this.scene);
+    // [quill/eggs] Hidden secrets around the valley
+    this.easterEggs = new EasterEggs(this.scene, this.realWorld, this.discoveries, {
+      onFound: (msg) => {
+        this.refreshDiscoveryUI();
+        this.audio.playDiscoveryChime();
+        this.showToast(msg, 'trick');
+      },
+      getAudio: () => this.audio.getSynthOutput()
+    });
     this.refreshDiscoveryUI();
 
     let lastBreakToastAt = 0;
@@ -1029,6 +1040,7 @@ class ScorpionGame {
       }
       grid.appendChild(card);
     }
+    appendSecretsJournal(grid, this.discoveries); // [quill/eggs]
   }
 
   private capturePostcard(): void {
@@ -1247,7 +1259,9 @@ class ScorpionGame {
 
   private refreshDiscoveryUI(): void {
     const { found, total } = this.discoveries.getCount();
-    this.discoveryBadgeEl.textContent = `★ ${found}/${total}`;
+    // [quill/eggs] secrets count alongside landmarks
+    const sec = this.discoveries.getSecretCount();
+    this.discoveryBadgeEl.textContent = `★ ${found}/${total} · ✦ ${sec.found}/${sec.total}`;
   }
 
   private cycleTimeOfDay(): void {
@@ -1604,11 +1618,13 @@ class ScorpionGame {
         if (this.vehicles.mode === 'bike') {
           this.audio.playBikeBell();
           const scared = this.realWorld.scarePedestriansNear(activePos, 16);
-          this.showToast(scared > 0 ? `Ring-ring! ${scared} villager(s) waved.` : 'Ring-ring!');
+          const moos = this.easterEggs.onHorn(activePos); // [quill/eggs]
+          this.showToast(moos > 0 ? 'Ring-ring! Muuuh! The cows answer.' : scared > 0 ? `Ring-ring! ${scared} villager(s) waved.` : 'Ring-ring!');
         } else {
           this.audio.playHorn();
           const scared = this.realWorld.scarePedestriansNear(activePos, 24);
-          this.showToast(scared > 0 ? `Horn startled ${scared} villager(s).` : 'Horn');
+          const moos = this.easterEggs.onHorn(activePos); // [quill/eggs]
+          this.showToast(moos > 0 ? 'Honk! Muuuh! The cows answer back.' : scared > 0 ? `Horn startled ${scared} villager(s).` : 'Horn');
         }
       } else if (e.code === kb.gear) {
         const g = this.tractor.cycleGear();
@@ -1874,6 +1890,7 @@ class ScorpionGame {
       if (pressedEdge(1)) {
         this.audio.playHorn();
         this.realWorld.scarePedestriansNear(this.tractor.position, 24);
+        this.easterEggs.onHorn(this.vehicles.getActivePosition(this.tractor.position)); // [quill/eggs]
       }
       this.prevGamepadButtons = gp.buttons.map((b) => b.pressed);
     }
@@ -2846,6 +2863,15 @@ class ScorpionGame {
     this.weather.update(dt, this.elapsed, activePos);
 
     if (this.started) {
+      // [quill/eggs]
+      this.easterEggs.update(dt, {
+        camera: this.camera,
+        player: activePos,
+        mode: this.vehicles.mode,
+        timeOfDay: this.timeOfDay,
+        weather: this.weather.preset,
+        elapsed: this.elapsed
+      });
       const foundSpot = this.discoveries.checkPosition(activePos.x, activePos.z);
       if (foundSpot) {
         const { found, total } = this.discoveries.getCount();
@@ -3010,6 +3036,14 @@ class ScorpionGame {
       debugScene: () => this.scene,
       debugWorld: () => this.realWorld,
       renderInfo: () => ({ ...this.renderer.info.render, geometries: this.renderer.info.memory.geometries }),
+      // [quill/eggs] secrets debug
+      eggs: () => this.easterEggs.debugList(),
+      triggerLakeMonster: () =>
+        this.easterEggs.debugTriggerMonster({ player: this.vehicles.getActivePosition(this.tractor.position), camera: this.camera }),
+      resetSecrets: () => {
+        this.discoveries.resetSecrets();
+        this.refreshDiscoveryUI();
+      },
       activePos: () => {
         const p = this.vehicles.getActivePosition(this.tractor.chassisBody.position as unknown as THREE.Vector3);
         return [p.x, p.y, p.z];
