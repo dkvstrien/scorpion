@@ -351,7 +351,6 @@ class ScorpionGame {
     this.pmrem.compileEquirectangularShader();
 
     this.scene = new THREE.Scene();
-    { const _add = this.scene.add.bind(this.scene); (this.scene as any).add = (...objs: THREE.Object3D[]) => { const st = (new Error().stack || '').split('\n').slice(1, 4).map((s) => s.replace(/@.*\/src\//, '@').replace(/:\d+:\d+$/, '').replace(/\?t=\d+/, '').replace(/[()]/g, '').trim()).join(' < '); for (const o of objs) o.userData.__src = st; return _add(...objs); }; } // TEMP-PERF-DEBUG
     this.camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.15, 4800);
     this.camera.position.set(FARM_SPAWN.x - 14, 58, FARM_SPAWN.z + 8);
 
