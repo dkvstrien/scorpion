@@ -60,6 +60,24 @@ export class ExplorerVehicleManager {
   public readonly footGroup = new THREE.Group();
   public readonly boatGroup = new THREE.Group();
 
+  // --- quill/interiors: walk-in interior override for the on-foot walker ---
+  /** While set (inside a building), replaces outdoor ground height & obstacle collision on foot. */
+  public footOverride: {
+    groundY: (x: number, z: number) => number;
+    resolve: (pos: THREE.Vector3, radius: number) => void;
+    cancel: () => void;
+  } | null = null;
+  /** Place the walker exactly (no outdoor collision/ground snapping). */
+  public placeFoot(x: number, y: number, z: number, heading: number): void {
+    this.footPos.set(x, y, z);
+    this.footHeading = heading;
+    this.footSpeed = 0;
+    this.footVelY = 0;
+    this.footGrounded = true;
+    this.syncFootVisuals(0);
+  }
+  // --- end quill/interiors ---
+
   private unimogPos = new THREE.Vector3(-296, 50, 916);
   private unimogHeading = -Math.PI / 2;
   private unimogSpeed = 0;
@@ -159,6 +177,7 @@ export class ExplorerVehicleManager {
     scorpionPos: THREE.Vector3,
     scorpionHeading: number
   ): { toast: string; spawnPos: THREE.Vector3; spawnHeading: number } {
+    this.footOverride?.cancel(); // quill/interiors: leave any interior first
     const prevPos = this.getActivePosition(scorpionPos).clone();
     const prevHeading = this.getActiveHeading(scorpionHeading);
     const wasBoat = this.mode === 'boat';
@@ -261,6 +280,7 @@ export class ExplorerVehicleManager {
   }
 
   public teleportActive(x: number, z: number, heading: number): void {
+    this.footOverride?.cancel(); // quill/interiors
     const y = getDrivableGroundY(x, z);
     if (this.mode === 'unimog') {
       this.unimogPos.set(x, y, z);
@@ -644,9 +664,11 @@ export class ExplorerVehicleManager {
     const fwdZ = -Math.cos(this.footHeading);
     this.footPos.x += fwdX * this.footSpeed * dt;
     this.footPos.z += fwdZ * this.footSpeed * dt;
-    this.resolveHorizontalObstacles(this.footPos, 0.42);
+    const ov = this.footOverride; // quill/interiors: indoor floor & walls replace the outdoor world
+    if (ov) ov.resolve(this.footPos, 0.32);
+    else this.resolveHorizontalObstacles(this.footPos, 0.42);
 
-    const groundY = getDrivableGroundY(this.footPos.x, this.footPos.z);
+    const groundY = ov ? ov.groundY(this.footPos.x, this.footPos.z) : getDrivableGroundY(this.footPos.x, this.footPos.z);
     if (input.jump && this.footGrounded) {
       this.footVelY = 6.2;
       this.footGrounded = false;

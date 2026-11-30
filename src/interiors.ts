@@ -7,7 +7,7 @@ import { buildGaststube } from './interiors/gasthaus';
 import { buildChurchInterior } from './interiors/church';
 import { buildEdekaInterior } from './interiors/edeka';
 import { buildMilkRoom } from './interiors/milkroom';
-import { DAIRY_BARN_ROT_Y } from './dairyBarn';
+import { DAIRY_BARN_HALF_W, DAIRY_BARN_LEN, DAIRY_BARN_ROT_Y } from './dairyBarn';
 
 /**
  * Walk-in interiors (quill/interiors workstream).
@@ -61,10 +61,12 @@ const EDEKA_DOOR = (() => {
   return { x: cx + zx * 9.72 + xx * 3.0, z: cz + zz * 9.72 + xz * 3.0 };
 })();
 
-// Weipertshausen dairy barn: personnel door into the milking-robot room at the SE block (south gable, east side)
+// Weipertshausen dairy barn: the tall glazed double door on the east face of the white SE block
+// (dairyBarn.ts: eastX = DAIRY_BARN_HALF_W + 0.29, zFromSouth(8.8)). Local -Z (into the room) points west.
+const MILK_YAW = DAIRY_BARN_ROT_Y + Math.PI / 2;
 const MILK_DOOR = (() => {
-  const lx = 9.2;
-  const lz = 59.4 * 0.5 + 0.14;
+  const lx = DAIRY_BARN_HALF_W + 0.32;
+  const lz = DAIRY_BARN_LEN * 0.5 - 8.8;
   const c = Math.cos(DAIRY_BARN_ROT_Y);
   const s = Math.sin(DAIRY_BARN_ROT_Y);
   return { x: DAIRY_BARN_CENTER.x + lx * c + lz * s, z: DAIRY_BARN_CENTER.z - lx * s + lz * c };
@@ -111,9 +113,8 @@ const DOORS: DoorDef[] = [
     subtitle: 'Dairy Farm · Weipertshausen',
     x: MILK_DOOR.x,
     z: MILK_DOOR.z,
-    yaw: DAIRY_BARN_ROT_Y,
+    yaw: MILK_YAW,
     build: buildMilkRoom,
-    facade: 'steelDoor',
     signText: 'Melkroboter',
     signSub: 'Milking robot · please close the door'
   }
