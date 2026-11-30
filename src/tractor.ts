@@ -75,7 +75,7 @@ export const TOOL_META: Record<AttachmentType, { name: string; tip: string }> = 
   spike: { name: 'Bale Spike', tip: 'Skewer Dry Hay Bales · keep sharp spears away from Wrapped Silage!' },
   grabber: { name: 'Bale Grabber', tip: 'Tap [Space] for gentle silage grip · hold [Space] to squeeze/crush!' },
   grapple: { name: 'Grapple Claw', tip: 'Clamp Logs, Drums, Tires & Cars — watch your Tip-O-Meter!' },
-  bucket: { name: 'Scoop Bucket', tip: 'Scoop Pumpkins level, curl back [Z] to carry, tilt [C] to pour' }
+  bucket: { name: 'Scoop Bucket', tip: 'Scoop Pumpkins level, curl back [X] to carry, tilt [C] to pour' }
 };
 
 export class ClaasScorpion {
@@ -721,7 +721,7 @@ export class ClaasScorpion {
             continue;
           }
           if (c.dy < -0.78) {
-            this.callbacks.onWrongTool('Lower forks [E] to slide cleanly under the pallet!');
+            this.callbacks.onWrongTool('Lower forks [Z] to slide cleanly under the pallet!');
             continue;
           }
           if (c.dy > 0.85) {
@@ -765,7 +765,7 @@ export class ClaasScorpion {
             continue;
           }
           if (this.headTilt > 0.36) {
-            this.warnOnce('Level or curl back the Scoop Bucket [Z] to scoop items!');
+            this.warnOnce('Level or curl back the Scoop Bucket [X] to scoop items!');
             continue;
           }
         }
