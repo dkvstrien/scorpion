@@ -12,6 +12,7 @@ import {
 import { createBarnWoodTexture, createDeutschePostTexture, createHayTexture } from './textures';
 import { buildFences, type FenceRun, type FenceStyle } from './fences';
 import { buildBirchGeometry, buildBroadleafGeometry, buildBushGeometry, buildSpruceGeometry, createFoliageMaterial } from './treeKit';
+import { applyFoliageSeason } from './treeKit'; // Nature workstream
 
 function makeMergedGeometry(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
   const nonIndexed = parts.map((p) => (p.index ? p.toNonIndexed() : p));
@@ -547,6 +548,7 @@ export function buildBavarianWorldDetails(scene: THREE.Scene): void {
   if (bushes.length > 0) {
     const bushGeo = new THREE.DodecahedronGeometry(1.35, 1);
     const bushMat = new THREE.MeshStandardMaterial({ roughness: 0.9 });
+    applyFoliageSeason(bushMat, 'bush', { allLeaf: true }); // Nature workstream
     const bushInst = new THREE.InstancedMesh(bushGeo, bushMat, bushes.length);
     bushes.forEach((b, idx) => {
       const gy = getTerrainHeight(b.x, b.z);
@@ -971,6 +973,7 @@ export function buildBavarianWorldDetails(scene: THREE.Scene): void {
   const fCrownSideGeo = new THREE.DodecahedronGeometry(1.25, 1);
   const fCrownTopGeo = new THREE.DodecahedronGeometry(1.15, 1);
   const fCrownMat = new THREE.MeshStandardMaterial({ roughness: 0.87 });
+  applyFoliageSeason(fCrownMat, 'fruit', { allLeaf: true }); // Nature workstream
   const fTrunks = new THREE.InstancedMesh(fTrunkGeo, fTrunkMat, orchardSpots.length);
   const fCrownsMain = new THREE.InstancedMesh(fCrownMainGeo, fCrownMat, orchardSpots.length);
   const fCrownsSide = new THREE.InstancedMesh(fCrownSideGeo, fCrownMat, orchardSpots.length);

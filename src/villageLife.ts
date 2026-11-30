@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { buildFences, type FenceRun } from './fences';
 import { getTerrainHeight, OSM_DATA } from './terrain';
+import { applyFoliageSeason } from './treeKit'; // Nature workstream
 
 /**
  * Rich Stylized Bavarian Village Gardens, Fences, Hedges, Flowerbeds, Raised Veg Beds,
@@ -266,6 +267,7 @@ export class VillageGardensAndLife {
       // --- Instanced Trimmed Privet Hedges ---
       if (hedges.length > 0) {
         const hedgeMat = new THREE.MeshStandardMaterial({ color: 0x2c5c28, roughness: 0.94 });
+        applyFoliageSeason(hedgeMat, 'conifer', { allLeaf: true }); // Nature workstream: evergreen garden hedge
         const hedgeInst = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1.12, 0.72), hedgeMat, hedges.length);
         hedgeInst.castShadow = true;
         hedgeInst.receiveShadow = true;

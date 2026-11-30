@@ -446,11 +446,7 @@ vec3 fwAutumnColor(float s, float n, float kind) {
  * Sway grows with height above `pivotY`, so trunks stay put and crowns move. Phase comes from the
  * instance position, so neighbouring trees never move in lock-step.
  *
- * Seasons: leaves (vertex colour clearly green) turn per-tree yellow/orange/red in autumn, go bare
- * (lacy grey-brown twig crowns) in winter with snow on every upward-facing surface, and freshen to lime
- * green in spring, when fruit trees, a few wild cherries and the blackthorn/hawthorn hedges blossom.
- * Conifers stay green and only collect snow. `allLeaf` is for meshes without vertex colours whose whole
- * surface is foliage.
+ * Seasons: see `applyFoliageSeason`.
  */
 export function createFoliageMaterial(
   opts: {
@@ -469,13 +465,40 @@ export function createFoliageMaterial(
     roughness: opts.roughness ?? 0.86,
     metalness: 0.0
   });
-  const swayScale = (opts.swayScale ?? 1).toFixed(3);
-  const pivot = (opts.pivotY ?? 2.0).toFixed(2);
   // Existing callers don't name their kind: conifers use the stiff 0.7 sway, hedges/shrubs pivot at the ground.
   const kind: FoliageSeasonKind =
     opts.season ?? ((opts.swayScale ?? 1) <= 0.75 ? 'conifer' : (opts.pivotY ?? 2) <= 0.5 ? 'bush' : 'broadleaf');
-  const allLeaf = opts.allLeaf || !vertexColors;
-  mat.defines = { ...(mat.defines ?? {}), FW_KIND: KIND_ID[kind], ...(allLeaf ? { FW_ALL_LEAF: '' } : {}) };
+  applyFoliageSeason(mat, kind, {
+    allLeaf: opts.allLeaf || !vertexColors,
+    swayScale: opts.swayScale ?? 1,
+    pivotY: opts.pivotY ?? 2.0
+  });
+  return mat;
+}
+
+/**
+ * Give any MeshStandardMaterial the shared foliage seasons (and optionally the wind sway), so older
+ * hand-built shrubs, hedges and orchard crowns turn with the rest of the landscape:
+ * - autumn: leaves turn per-tree yellow / amber / orange / red / russet (conifers stay green);
+ * - winter: broadleaf crowns go bare (a lacy grey-brown twig haze), snow settles on upward-facing surfaces;
+ * - spring: fresh lime greens; fruit trees, a few wild cherries and blackthorn/hawthorn shrubs blossom.
+ * `allLeaf` = the whole surface is foliage (no vertex colours to tell leaves from trunks).
+ */
+export function applyFoliageSeason(
+  mat: THREE.MeshStandardMaterial,
+  kind: FoliageSeasonKind,
+  opts: { allLeaf?: boolean; swayScale?: number; pivotY?: number } = {}
+): THREE.MeshStandardMaterial {
+  const allLeaf = !!opts.allLeaf || !mat.vertexColors;
+  const sway = opts.swayScale ?? 0;
+  const swayScale = sway.toFixed(3);
+  const pivot = (opts.pivotY ?? 2.0).toFixed(2);
+  mat.defines = {
+    ...(mat.defines ?? {}),
+    FW_KIND: KIND_ID[kind],
+    ...(allLeaf ? { FW_ALL_LEAF: '' } : {}),
+    ...(sway > 0 ? { FW_SWAY: '' } : {})
+  };
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uTime = foliageWind.uTime;
     shader.uniforms.uWind = foliageWind.uWind;
@@ -493,11 +516,13 @@ export function createFoliageMaterial(
           fwP = vec2(instanceMatrix[3][0], instanceMatrix[3][2]);
           fwM = modelMatrix * instanceMatrix;
         #endif
-        float fwH = max(position.y - ${pivot}, 0.0);
-        float fwA = fwH * fwH * 0.0042 * uWind * ${swayScale};
-        float fwPh = uTime * 1.1 + fwP.x * 0.043 + fwP.y * 0.031;
-        transformed.x += (sin(fwPh) * 0.8 + sin(fwPh * 2.7 + position.y * 0.7 + position.z) * 0.22 * uWind) * fwA;
-        transformed.z += (cos(fwPh * 0.83 + 1.3) * 0.6 + sin(fwPh * 3.3 + position.x) * 0.18 * uWind) * fwA;
+        #ifdef FW_SWAY
+          float fwH = max(position.y - ${pivot}, 0.0);
+          float fwA = fwH * fwH * 0.0042 * uWind * ${swayScale};
+          float fwPh = uTime * 1.1 + fwP.x * 0.043 + fwP.y * 0.031;
+          transformed.x += (sin(fwPh) * 0.8 + sin(fwPh * 2.7 + position.y * 0.7 + position.z) * 0.22 * uWind) * fwA;
+          transformed.z += (cos(fwPh * 0.83 + 1.3) * 0.6 + sin(fwPh * 3.3 + position.x) * 0.18 * uWind) * fwA;
+        #endif
         vec3 fwOrigin = fwM[3].xyz;
         vFwSeed = fract(sin(fwOrigin.x * 0.1731 + fwOrigin.z * 0.2443) * 4375.85);
         vFwW = (fwM * vec4(transformed, 1.0)).xyz;
@@ -526,19 +551,24 @@ export function createFoliageMaterial(
           if (uSpring > 0.001) {
             vec3 fresh = fwBase * vec3(1.2, 1.18, 0.62) + vec3(0.012, 0.018, 0.0);
             fwBase = mix(fwBase, fresh, uSpring * fwLeaf);
+            // Blossom: every fruit tree, ~30% of shrubs (blackthorn, hawthorn), ~12% of broadleafs (wild cherry).
             float fwBloomOn = 0.0;
+            float fwCover = 0.0;
             #if FW_KIND == 3
-              fwBloomOn = 1.0;
+              fwBloomOn = 1.0; fwCover = 0.66;
             #elif FW_KIND == 2
-              fwBloomOn = step(vFwSeed, 0.3);
+              fwBloomOn = step(vFwSeed, 0.3); fwCover = 0.58;
             #else
-              fwBloomOn = step(0.88, vFwSeed);
+              fwBloomOn = step(0.88, vFwSeed); fwCover = 0.72;
             #endif
-            float fwPetalN = fwNoise(vFwW * 3.1 + 5.0);
-            float fwBloom = fwBloomOn * smoothstep(0.30, 0.52, fwPetalN + (FW_KIND == 3 ? 0.08 : 0.0));
-            vec3 fwPetal = fract(vFwSeed * 13.7) < 0.5 ? vec3(0.98, 0.62, 0.70) : vec3(0.93, 0.93, 0.86);
-            float fwPetalShade = clamp(fwShade * 0.85 + 0.15, 0.55, 1.15);
-            fwBase = mix(fwBase, fwPetal * fwPetalShade, uSpring * fwBloomOn * max(fwBloom * fwLeaf, vFwFruit));
+            // Two octaves: clusters of blossom with small leafy gaps between them.
+            float fwPetalN = fwNoise(vFwW * 9.0 + 5.0) * 0.45 + fwNoise(vFwW * 3.2 + 9.0) * 0.35 + fwNoise(vFwW * 1.1 + 2.0) * 0.2;
+            float fwBloom = fwBloomOn * smoothstep(1.0 - fwCover - 0.1, 1.0 - fwCover + 0.1, fwPetalN);
+            vec3 fwPetal = fract(vFwSeed * 13.7) < 0.45 ? vec3(0.92, 0.66, 0.72) : vec3(0.90, 0.87, 0.80);
+            // Petals pick up the crown's light and a faint pink blush in the shade.
+            fwPetal *= clamp(fwShade * 0.75 + 0.2, 0.55, 1.05);
+            fwPetal = mix(fwPetal * vec3(0.92, 0.84, 0.9), fwPetal, smoothstep(0.6, 1.1, fwShade));
+            fwBase = mix(fwBase, fwPetal, uSpring * max(fwBloom * fwLeaf, fwBloomOn * vFwFruit));
           }
           if (uAutumn > 0.001) {
             vec3 fwAut = fwAutumnColor(vFwSeed, fwN, float(FW_KIND)) * fwShade * 0.82;
@@ -548,9 +578,17 @@ export function createFoliageMaterial(
           }
           if (uSnow > 0.001) {
             // Bare winter crowns: a lacy grey-brown twig haze you can see the branches through.
-            vec3 fwTwig = vec3(0.16, 0.12, 0.10) * clamp(fwShade, 0.7, 1.2);
-            float fwKeep = fwNoise(vFwW * 2.4 + vFwSeed * 3.0);
-            float fwCut = FW_KIND == 2 ? 0.34 : 0.5;
+            // Fine lace (many small holes) reads as twigs; big holes read as torn paper.
+            float fwKeep = fwNoise(vFwW * 7.5 + vFwSeed * 3.0) * 0.65 + fwNoise(vFwW * 2.2) * 0.35;
+            vec3 fwTwig = mix(vec3(0.12, 0.08, 0.065), vec3(0.22, 0.15, 0.11), fwKeep) * clamp(fwShade, 0.75, 1.2);
+            #if FW_KIND == 2 && defined(FW_ALL_LEAF)
+              // Solid hedge/shrub blobs: no holes (they are closed shells), just a dense brown twig mass
+              // with dark gaps between the twigs.
+              float fwCut = -1.0;
+              fwTwig *= mix(0.45, 1.0, smoothstep(0.32, 0.5, fwKeep));
+            #else
+              float fwCut = FW_KIND == 2 ? 0.4 : 0.52;
+            #endif
             if (uSnow > 0.5 && max(fwLeaf, vFwFruit) > 0.5 && fwKeep < fwCut) discard;
             fwBase = mix(fwBase, fwTwig, uSnow * max(fwLeaf, vFwFruit));
           }
@@ -568,6 +606,6 @@ export function createFoliageMaterial(
         }`
       );
   };
-  mat.customProgramCacheKey = () => `foliage-${swayScale}-${pivot}-${kind}-${allLeaf ? 1 : 0}-s2`;
+  mat.customProgramCacheKey = () => `foliage-${swayScale}-${pivot}-${kind}-${allLeaf ? 1 : 0}-s4`;
   return mat;
 }
