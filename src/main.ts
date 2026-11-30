@@ -18,6 +18,7 @@ import {
 } from './tractor';
 import { RealMuensingWorld } from './realWorld';
 import {
+  DAIRY_ARRIVAL_SPOT,
   DAIRY_SCORPION_SPOT,
   DAIRY_UNIMOG_SPOT,
   ExplorerVehicleManager,
@@ -1419,7 +1420,11 @@ class ScorpionGame {
       this.renderer.setSize(window.innerWidth, window.innerHeight);
     });
 
-    this.btnMode.addEventListener('click', () => this.setMode(this.mode === 'farm' ? 'freeplay' : 'farm'));
+    this.btnMode.addEventListener('click', () => {
+      this.setMode(this.mode === 'farm' ? 'freeplay' : 'farm');
+      // Explore workstream: farm work is done in the Scorpion, so call it over if you are on foot or in another vehicle
+      if (this.mode === 'farm' && this.vehicles.mode !== 'scorpion') this.switchVehicleMode('scorpion', false);
+    });
     this.btnWeather.addEventListener('click', () => this.cycleWeatherPreset());
     this.btnPauseWeather.addEventListener('click', () => this.cycleWeatherPreset());
     this.btnTime.addEventListener('click', () => this.cycleTimeOfDay());
@@ -1529,7 +1534,10 @@ class ScorpionGame {
       });
     });
     document.getElementById('btn-tp-farm')!.addEventListener('click', () => {
-      fastTravel(FARM_SPAWN.x, FARM_SPAWN.z, FARM_SPAWN.heading, 'Home Farm');
+      // Explore workstream: on foot or in your car you arrive at Home; the work vehicles arrive in the home yard
+      const m = this.vehicles.mode;
+      const spot = m === 'foot' ? HOME_FOOT_SPOT : m === 'car' ? HOME_CAR_SPOT : FARM_SPAWN;
+      fastTravel(spot.x, spot.z, spot.heading, 'Home (Wimpasing)', m === 'foot' ? 0.35 : 0.18);
     });
     document.getElementById('btn-tp-lake')!.addEventListener('click', () => {
       // Dead-center on flat paved Nördliche Seestraße (0–1° slope, 4/4 tires) with camera framing Schloss Ammerland & Starnberger See!
@@ -1549,7 +1557,9 @@ class ScorpionGame {
     });
     document.getElementById('btn-tp-dairy')!.addEventListener('click', () => {
       // Flat open gravel courtyard looking north-west straight at the open 60m drive-through Dairy Barn, calf hutches & East hall!
-      fastTravel(577.5, -704.5, 0.28, 'Dairy Barn', 0.06);
+      // Explore workstream: the Scorpion is parked on DAIRY_SCORPION_SPOT, so other vehicles arrive beside it
+      if (this.vehicles.mode === 'scorpion') fastTravel(577.5, -704.5, 0.28, 'Dairy Farm (Weipertshausen)', 0.06);
+      else fastTravel(DAIRY_ARRIVAL_SPOT.x, DAIRY_ARRIVAL_SPOT.z, DAIRY_ARRIVAL_SPOT.heading, 'Dairy Farm (Weipertshausen)', 0.3);
     });
     document.getElementById('btn-tp-weipert')!.addEventListener('click', () => {
       // Right on Weipertshausen main street heading north into the hamlet!
@@ -2016,7 +2026,7 @@ class ScorpionGame {
     const pos = this.vehicles.getActivePosition(this.tractor.position);
     const { x, z } = pos;
     if (this.vehicles.mode === 'boat' || x < getShorelineX(z) - 4) return 'Starnberger See';
-    if (Math.hypot(x - DAIRY_BARN_CENTER.x, z - DAIRY_BARN_CENTER.z) < 75) return 'Dairy Barn';
+    if (Math.hypot(x - DAIRY_BARN_CENTER.x, z - DAIRY_BARN_CENTER.z) < 75) return 'Dairy Farm (Weipertshausen)';
     if (Math.hypot(x - DEMO_SITE_CENTER.x, z - DEMO_SITE_CENTER.z) < 95) return 'Old Farmstead';
     if (
       Math.hypot(x - REAL_SPOTS.sebaldPier.x, z - REAL_SPOTS.sebaldPier.z) < 100 ||
@@ -2040,7 +2050,7 @@ class ScorpionGame {
       return 'Ried Co-op';
     }
     if (Math.hypot(x - FARM_YARD_CENTER.x, z - FARM_YARD_CENTER.z) < 55 || Math.hypot(x - FARM_CENTER.x, z - FARM_CENTER.z) < 42)
-      return 'Home Farm';
+      return 'Home (Wimpasing)';
     if (Math.hypot(x - REAL_SPOTS.wimpasing.x, z - REAL_SPOTS.wimpasing.z) < 165) return 'Wimpasing';
     if (x > 160 && x < 1200) return 'Münsinger Straße';
     return 'Starnberger See Valley';
@@ -2470,7 +2480,9 @@ class ScorpionGame {
   private switchVehicleMode(next: VehicleMode, showFeedback = true, how: 'summon' | 'enter' | 'stay' = 'summon'): void {
     let toast = '';
     if (how === 'summon') {
-      toast = this.vehicles.switchMode(next, this.tractor.position, this.tractor.heading).toast;
+      const res = this.vehicles.switchMode(next, this.tractor.position, this.tractor.heading);
+      toast = res.toast;
+      if (res.moveScorpion) this.tractor.teleportTo(res.spawnPos.x, res.spawnPos.z, res.spawnHeading);
     } else if (how === 'enter' && next !== 'foot') {
       this.vehicles.enter(next);
     }
@@ -2672,6 +2684,13 @@ class ScorpionGame {
             { x: REAL_SPOTS.sebaldPier.x, z: REAL_SPOTS.sebaldPier.z, color: '#5bc4f5', pulse: true },
             { x: REAL_SPOTS.muensingChurch.x, z: REAL_SPOTS.muensingChurch.z, color: '#ffe370', pulse: false }
           ];
+    // Explore workstream: show where your car and the Scorpion are parked when you are not in them
+    if (this.vehicles.mode !== 'car') {
+      markers.push({ x: this.vehicles.car.pos.x, z: this.vehicles.car.pos.z, color: '#7cc4f2', shape: 'square' });
+    }
+    if (this.vehicles.mode !== 'scorpion') {
+      markers.push({ x: this.tractor.position.x, z: this.tractor.position.z, color: '#a2d730', shape: 'square' });
+    }
     const activePos = this.vehicles.getActivePosition(this.tractor.position);
     const activeHeading = this.vehicles.getActiveHeading(this.tractor.heading);
     const discoveryPips = this.discoveries.spots.map((s) => ({
@@ -3051,10 +3070,23 @@ class ScorpionGame {
       '05_open_country': { x: 462.9, z: 965.0, heading: -1.12, yawOff: 0.14 },
       '06_weipertshausen': { x: 496.0, z: -1189.0, heading: 0.14, yawOff: 0.16 }
     };
+    // Explore workstream: Explore starts on foot, so the Scorpion-based harness helpers first put you in the Scorpion
+    const harnessIntoScorpion = () => {
+      if (this.vehicles.mode !== 'scorpion') this.switchVehicleMode('scorpion', false, 'enter');
+    };
     (window as unknown as Record<string, unknown>).__scorpionHarness = {
+      interact: () => this.handleInteract(),
+      nearbyVehicle: () => this.vehicles.findNearbyVehicle(this.tractor.position, this.tractor.heading)?.mode ?? null,
+      vehicleMode: () => this.vehicles.mode,
+      gameMode: () => this.mode,
+      carState: () => {
+        const c = this.vehicles.car;
+        return { x: c.pos.x, z: c.pos.z, heading: c.heading, kmh: c.speed * 3.6, gear: c.gear, rpm: c.rpm };
+      },
       goToViewpoint: (id: string) => {
         const vp = viewpoints[id];
         if (!vp) return false;
+        harnessIntoScorpion();
         this.tractor.teleportTo(vp.x, vp.z, vp.heading);
         this.camYawOffset = vp.yawOff ?? 0.18;
         this.snapCameraToTractor();
@@ -3067,6 +3099,7 @@ class ScorpionGame {
       listContracts: () => BAVARIAN_CONTRACTS.map((c) => ({ id: c.id, title: c.title, village: c.village, payout: c.payoutEUR })),
       goToDemoSite: () => {
         this.setMode('freeplay');
+        harnessIntoScorpion();
         this.tractor.teleportTo(DEMO_SITE_CENTER.x, DEMO_SITE_CENTER.z + 25, 0);
         this.camYawOffset = 0.14;
         this.snapCameraToTractor();
@@ -3088,11 +3121,13 @@ class ScorpionGame {
         tractionScale: this.tractor.upgradeTractionScale
       }),
       fastTravelRied: () => {
+        harnessIntoScorpion();
         this.tractor.teleportTo(-245.5, 380.0, 2.55);
         this.camYawOffset = 0.22;
         this.snapCameraToTractor();
       },
       fastTravelEdeka: () => {
+        harnessIntoScorpion();
         this.tractor.teleportTo(1574.0, 919.5, -0.78);
         this.camYawOffset = 0.14;
         this.snapCameraToTractor();

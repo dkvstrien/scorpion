@@ -32,6 +32,8 @@ export const HOME_BIKE_SPOT: Spot = { x: -322.8, z: 916.4, heading: Math.PI };
 // The Scorpion and the Unimog live in the Weipertshausen dairy farm yard (south-east courtyard of the barn).
 export const DAIRY_SCORPION_SPOT: Spot = { x: 577.5, z: -704.5, heading: 0.28 };
 export const DAIRY_UNIMOG_SPOT: Spot = { x: 566.0, z: -700.0, heading: 0.1 };
+/** Where fast travel to the dairy farm puts you when you are not in the Scorpion (beside it, not on top of it). */
+export const DAIRY_ARRIVAL_SPOT: Spot = { x: 589.0, z: -699.0, heading: 0.28 };
 
 /** What you can walk up to and get into. */
 export interface NearbyVehicle {
@@ -397,10 +399,11 @@ export class ExplorerVehicleManager {
     next: VehicleMode,
     scorpionPos: THREE.Vector3,
     scorpionHeading: number
-  ): { toast: string; spawnPos: THREE.Vector3; spawnHeading: number } {
+  ): { toast: string; spawnPos: THREE.Vector3; spawnHeading: number; moveScorpion?: boolean } {
     const prevPos = this.getActivePosition(scorpionPos).clone();
     const prevHeading = this.getActiveHeading(scorpionHeading);
     const wasBoat = this.mode === 'boat';
+    const prevMode = this.mode;
 
     this.mode = next;
     this.footGroup.visible = next === 'foot';
@@ -409,12 +412,8 @@ export class ExplorerVehicleManager {
     this.car.refreshLamps(next === 'car');
     this.mountHeadlights();
 
-    if (next === 'scorpion') {
-      return {
-        toast: 'CLAAS Scorpion 741 — Telehandler Mode',
-        spawnPos: scorpionPos.clone(),
-        spawnHeading: scorpionHeading
-      };
+    if (next === 'scorpion' && prevMode === 'scorpion') {
+      return { toast: 'CLAAS Scorpion 741', spawnPos: scorpionPos.clone(), spawnHeading: scorpionHeading, moveScorpion: false };
     }
 
     if (next === 'boat') {
@@ -457,6 +456,13 @@ export class ExplorerVehicleManager {
       landZ = prevPos.z - Math.sin(prevHeading) * 2.4;
     }
 
+    if (next === 'scorpion') {
+      // Called from another vehicle: bring the Scorpion alongside (main.ts teleports the tractor there)
+      const probe = new THREE.Vector3(prevPos.x + Math.cos(landH) * 4.5, 0, prevPos.z - Math.sin(landH) * 4.5);
+      if (wasBoat) probe.set(landX, 0, landZ);
+      this.resolveHorizontalObstacles(probe, 2.6);
+      return { toast: 'CLAAS Scorpion 741', spawnPos: probe, spawnHeading: landH, moveScorpion: true };
+    }
     if (next === 'car') {
       const probe = new THREE.Vector3(landX, 0, landZ);
       this.resolveHorizontalObstacles(probe, 1.3);
