@@ -27,6 +27,7 @@ import { TireTrackSystem } from './tracks';
 import { MiniMapMarker, MuensingMiniMap } from './minimap';
 import { createSkyEnvTexture } from './textures';
 import { updateStaticCulling } from './meshMerge'; // perf workstream
+import { InteriorManager } from './interiors'; // quill/interiors
 import {
   getTerrainHeight,
   DAIRY_BARN_CENTER,
@@ -206,6 +207,7 @@ class ScorpionGame {
   private debugCam: number[] | null = null;
   private realWorld: RealMuensingWorld;
   private vehicles: ExplorerVehicleManager;
+  private interiors!: InteriorManager; // quill/interiors: walk-in buildings
   private destruction: DestructionManager;
   private propMgr: PropManager;
   private tractor: ClaasScorpion;
@@ -420,6 +422,11 @@ class ScorpionGame {
     });
     this.vehicles = new ExplorerVehicleManager(this.scene);
     this.vehicles.setBuildingObstacles(this.realWorld.buildingObbs);
+    // quill/interiors: walk-in buildings (Altwirt, church, EDEKA, milking-robot room)
+    this.interiors = new InteriorManager(this.scene, this.renderer, this.camera, this.vehicles, {
+      onExit: () => this.snapCameraToTractor(),
+      toast: (msg) => this.showToast(msg)
+    });
     this.weather = new BavarianWeatherSystem(this.scene);
     // [quill/eggs] Hidden secrets around the valley
     this.easterEggs = new EasterEggs(this.scene, this.realWorld, this.discoveries, {
@@ -1057,7 +1064,7 @@ class ScorpionGame {
       setTimeout(() => flash.classList.add('hidden'), 380);
     }
     // Render a crisp WebGL frame and download clean HUD-free PNG postcard!
-    this.renderer.render(this.scene, this.camera);
+    this.renderer.render(this.interiors.renderScene(this.scene), this.camera);
     try {
       const dataUrl = this.renderer.domElement.toDataURL('image/png');
       const a = document.createElement('a');
@@ -1243,6 +1250,7 @@ class ScorpionGame {
     }
     this.realWorld.setNightMode(nightAmt);
     this.vehicles.setNightMode(nightAmt);
+    this.interiors?.setDaylight(nightAmt); // quill/interiors
     this.setWorkLights(cfg.autoLights || (wx !== null && wx.preset === 'rain'));
     this.btnTime.textContent = cfg.label;
   }
@@ -1496,6 +1504,7 @@ class ScorpionGame {
 
     // Real-World OSM GPS Fast Travel buttons (moves whichever vehicle/mode you're currently using!)
     const fastTravel = (x: number, z: number, heading: number, toast: string, camYaw = 0.18) => {
+      this.interiors.cancel(); // quill/interiors
       if (this.vehicles.mode === 'boat') {
         this.switchVehicleMode('unimog', false);
       }
@@ -1607,6 +1616,8 @@ class ScorpionGame {
         this.cycleTimeOfDay();
       } else if (e.code === kb.lights) {
         this.setWorkLights(!this.tractor.workLightsOn);
+      } else if (e.code === 'KeyE' && this.vehicles.mode === 'foot') {
+        this.interiors.tryInteract(); // quill/interiors: enter / leave buildings on foot
       } else if (e.code === 'Digit1') {
         this.switchVehicleMode('scorpion', true);
       } else if (e.code === 'Digit2') {
@@ -1888,6 +1899,7 @@ class ScorpionGame {
       if (gp.buttons[11]?.pressed) creep = true;
 
       const pressedEdge = (idx: number) => Boolean(gp.buttons[idx]?.pressed) && !this.prevGamepadButtons[idx];
+      if (pressedEdge(0) && this.vehicles.mode === 'foot') this.interiors.tryInteract(); // quill/interiors
       if (pressedEdge(3)) this.tractor.tryHitchNearby(this.farm.rackSpots);
       if (pressedEdge(2)) this.cycleSteerUI();
       if (pressedEdge(8)) this.tractor.rightTractorInPlace();
@@ -2593,6 +2605,13 @@ class ScorpionGame {
   }
 
   private updateCamera(dt: number): void {
+    // quill/interiors: indoor camera (stays inside the room walls)
+    if (
+      this.started &&
+      this.interiors.updateCamera(dt, { yawOffset: this.camYawOffset, pitch: this.camPitch, dist: this.camDist, mode: this.cameraMode })
+    ) {
+      return;
+    }
     const tel = this.vehicles.getTelemetry(this.tractor.position, this.tractor.heading, this.tractor.speed);
     const isScorpion = this.vehicles.mode === 'scorpion';
 
@@ -2803,7 +2822,7 @@ class ScorpionGame {
     const dt = Math.min(0.04, (now - this.lastTime) / 1000);
     this.lastTime = now;
     if (this.paused) {
-      this.renderer.render(this.scene, this.camera);
+      this.renderer.render(this.interiors.renderScene(this.scene), this.camera);
       return;
     }
     this.elapsed += dt;
@@ -2865,6 +2884,7 @@ class ScorpionGame {
     );
     this.particles.update(dt);
     this.weather.update(dt, this.elapsed, activePos);
+    if (this.started) this.interiors.update(dt, this.elapsed); // quill/interiors
 
     if (this.started) {
       // [quill/eggs]
@@ -2887,7 +2907,7 @@ class ScorpionGame {
         this.footstepTimer -= dt * Math.min(2.2, Math.abs(activeSpeed) / 2.2);
         if (this.footstepTimer <= 0) {
           this.footstepTimer = 0.42;
-          this.audio.playFootstep(getSurfaceType(activePos.x, activePos.z));
+          this.audio.playFootstep(this.interiors.isInside ? 'asphalt' : getSurfaceType(activePos.x, activePos.z)); // quill/interiors
         }
       } else {
         this.footstepTimer = 0.12;
@@ -2954,7 +2974,7 @@ class ScorpionGame {
       this.camera.lookAt(this.debugCam[3], this.debugCam[4], this.debugCam[5]);
     }
     updateStaticCulling(this.camera.position); // perf workstream: throttled distance culling of baked scenery
-    this.renderer.render(this.scene, this.camera);
+    this.renderer.render(this.interiors.renderScene(this.scene), this.camera); // quill/interiors
   };
 
   /**
@@ -2973,6 +2993,7 @@ class ScorpionGame {
       goToViewpoint: (id: string) => {
         const vp = viewpoints[id];
         if (!vp) return false;
+        this.interiors.cancel(); // quill/interiors
         this.tractor.teleportTo(vp.x, vp.z, vp.heading);
         this.camYawOffset = vp.yawOff ?? 0.18;
         this.snapCameraToTractor();
@@ -3027,12 +3048,27 @@ class ScorpionGame {
         this.syntheticInput = inp;
       },
       teleport: (x: number, z: number, heading: number) => {
+        this.interiors.cancel(); // quill/interiors
         if (this.vehicles.mode === 'scorpion') {
           this.tractor.teleportTo(x, z, heading);
         } else {
           this.vehicles.teleportActive(x, z, heading);
         }
         this.snapCameraToTractor();
+      },
+      // quill/interiors: walk-in building helpers (list / goToDoor / enter / exit / state / placeLocal)
+      interiors: {
+        ...this.interiors.harness(),
+        enter: async (id: Parameters<InteriorManager['enter']>[0]) => {
+          if (this.vehicles.mode !== 'foot') this.switchVehicleMode('foot', false);
+          await this.interiors.enter(id);
+        },
+        goToDoor: (id: Parameters<InteriorManager['enter']>[0]) => {
+          if (this.vehicles.mode !== 'foot') this.switchVehicleMode('foot', false);
+          const ok = (this.interiors.harness().goToDoor as (i: string) => boolean)(id);
+          this.snapCameraToTractor();
+          return ok;
+        }
       },
       freeCam: (pos: [number, number, number] | null, target?: [number, number, number]) => {
         this.debugCam = pos && target ? [pos[0], pos[1], pos[2], target[0], target[1], target[2]] : null;
