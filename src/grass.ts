@@ -154,18 +154,52 @@ function buildFlowerGeometry(): THREE.BufferGeometry {
 
 const grassUniforms = {
   uFadeRadius: { value: RADIUS },
-  uSeason: { value: new THREE.Color(1, 1, 1) }
+  uSeason: { value: new THREE.Color(1, 1, 1) },
+  uSpring: { value: 0 }
 };
 
-function grassMaterial(sway: number): THREE.MeshStandardMaterial {
+/** The live meadow (one per game) so ambient effects can find the flower drifts. */
+let activeMeadow: MeadowGrass | null = null;
+const seasonState = { snow: 0, autumn: 0, spring: 0 };
+
+function applySeasonTint(): void {
+  const { autumn, spring } = seasonState;
+  // autumn: straw gold; spring: fresh lime
+  grassUniforms.uSeason.value.setRGB(
+    1 + autumn * 0.35 - spring * 0.04,
+    1 - autumn * 0.08 + spring * 0.1,
+    1 - autumn * 0.45 - spring * 0.25
+  );
+  grassUniforms.uSpring.value = spring;
+}
+
+/** Nature workstream: global season for the meadow (spring turns a share of the flowers into dandelions). */
+export function setMeadowSeason(snow: number, autumn: number, spring: number): void {
+  seasonState.snow = snow;
+  seasonState.autumn = autumn;
+  seasonState.spring = spring;
+  applySeasonTint();
+  activeMeadow?.setSeason(snow, autumn);
+}
+
+/**
+ * Up to `max` flower positions within `radius` of (x, z), written as x,y,z triples into `out`.
+ * Returns the count. Used by butterflies and bees.
+ */
+export function sampleFlowerSpots(x: number, z: number, radius: number, out: Float32Array, max: number): number {
+  return activeMeadow ? activeMeadow.sampleFlowers(x, z, radius, out, max) : 0;
+}
+
+function grassMaterial(sway: number, flower = false): THREE.MeshStandardMaterial {
   const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.92, side: THREE.DoubleSide });
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uTime = foliageWind.uTime;
     shader.uniforms.uWind = foliageWind.uWind;
     shader.uniforms.uFadeRadius = grassUniforms.uFadeRadius;
     shader.uniforms.uSeason = grassUniforms.uSeason;
+    shader.uniforms.uSpring = grassUniforms.uSpring;
     shader.vertexShader =
-      'uniform float uTime;\nuniform float uWind;\nuniform float uFadeRadius;\nuniform vec3 uSeason;\n' +
+      'uniform float uTime;\nuniform float uWind;\nuniform float uFadeRadius;\nuniform vec3 uSeason;\nuniform float uSpring;\n' +
       shader.vertexShader
         .replace(
           '#include <begin_vertex>',
@@ -184,9 +218,23 @@ function grassMaterial(sway: number): THREE.MeshStandardMaterial {
           transformed.x += sin(gwPh) * gwA;
           transformed.z += cos(gwPh * 0.8 + 0.6) * gwA * 0.7;`
         )
-        .replace('#include <color_vertex>', '#include <color_vertex>\n  vColor.rgb *= uSeason;');
+        .replace(
+          '#include <color_vertex>',
+          flower
+            ? `#include <color_vertex>
+            // Spring: most drifts become dandelion meadows (Loewenzahn), petals only (not stems).
+            vec2 gwFp = vec2(0.0);
+            #ifdef USE_INSTANCING
+              gwFp = vec2(instanceMatrix[3][0], instanceMatrix[3][2]);
+            #endif
+            float gwDand = step(fract(sin(gwFp.x * 0.731 + gwFp.y * 1.37) * 4375.85), 0.62) * uSpring;
+            float gwPetal = step(0.3, position.y) * step(0.5, color.r);
+            vColor.rgb = mix(vColor.rgb, vec3(1.0, 0.72, 0.02), gwDand * gwPetal);
+            vColor.rgb *= mix(vec3(1.0), uSeason, 0.5);`
+            : '#include <color_vertex>\n  vColor.rgb *= uSeason;'
+        );
   };
-  mat.customProgramCacheKey = () => `grass-${sway}`;
+  mat.customProgramCacheKey = () => `grass-${sway}-${flower ? 'f' : 't'}`;
   return mat;
 }
 
@@ -220,7 +268,7 @@ export class MeadowGrass {
     tileDefs: { file: string; minX: number; maxX: number; minZ: number; maxZ: number }[]
   ) {
     this.tuftMesh = new THREE.InstancedMesh(buildTuftGeometry(), grassMaterial(0.55), MAX_TUFTS);
-    this.flowerMesh = new THREE.InstancedMesh(buildFlowerGeometry(), grassMaterial(0.4), MAX_FLOWERS);
+    this.flowerMesh = new THREE.InstancedMesh(buildFlowerGeometry(), grassMaterial(0.4, true), MAX_FLOWERS);
     for (const m of [this.tuftMesh, this.flowerMesh]) {
       m.count = 0;
       m.frustumCulled = false;
@@ -229,6 +277,34 @@ export class MeadowGrass {
       scene.add(m);
     }
     void this.loadTiles(tileDefs);
+    activeMeadow = this;
+  }
+
+  /** Nature workstream: nearby flower positions (from the cached drift cells) for insects. */
+  public sampleFlowers(x: number, z: number, radius: number, out: Float32Array, max: number): number {
+    if (this.hidden || !this.flowerMesh.visible) return 0;
+    const r = Math.ceil(radius / CELL);
+    const gx0 = Math.floor(x / CELL);
+    const gz0 = Math.floor(z / CELL);
+    const r2 = radius * radius;
+    let n = 0;
+    for (let dx = -r; dx <= r && n < max; dx++) {
+      for (let dz = -r; dz <= r && n < max; dz++) {
+        const f = this.flowerCells.get(`${gx0 + dx},${gz0 + dz}`);
+        if (!f) continue;
+        // one or two flowers per cell is plenty to anchor a butterfly
+        for (let i = 0; i < f.length && n < max; i += 6 * 7) {
+          const ddx = f[i] - x;
+          const ddz = f[i + 2] - z;
+          if (ddx * ddx + ddz * ddz > r2) continue;
+          out[n * 3] = f[i];
+          out[n * 3 + 1] = f[i + 1];
+          out[n * 3 + 2] = f[i + 2];
+          n++;
+        }
+      }
+    }
+    return n;
   }
 
   public setObstacles(obbs: GrassObstacle[]): void {
@@ -254,7 +330,9 @@ export class MeadowGrass {
     this.hidden = snow > 0.35;
     this.tuftMesh.visible = !this.hidden;
     this.flowerMesh.visible = !this.hidden && autumn < 0.6;
-    grassUniforms.uSeason.value.setRGB(1 + autumn * 0.35, 1 - autumn * 0.08, 1 - autumn * 0.45);
+    seasonState.snow = snow;
+    seasonState.autumn = autumn;
+    applySeasonTint();
   }
 
   private async loadTiles(defs: { file: string; minX: number; maxX: number; minZ: number; maxZ: number }[]): Promise<void> {

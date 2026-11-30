@@ -13,6 +13,8 @@ import {
 import { createBarnWoodTexture, createDeutschePostTexture, createHayTexture } from './textures';
 import { buildFences, type FenceRun, type FenceStyle } from './fences';
 import { buildBirchGeometry, buildBroadleafGeometry, buildBushGeometry, buildSpruceGeometry, createFoliageMaterial } from './treeKit';
+import { applyFoliageSeason } from './treeKit'; // Nature workstream
+import { registerPastureCow } from './cattle'; // Nature workstream
 
 function makeMergedGeometry(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
   const nonIndexed = parts.map((p) => (p.index ? p.toNonIndexed() : p));
@@ -559,6 +561,7 @@ function buildWorldDetailsInner(scene: THREE.Scene): void {
   if (bushes.length > 0) {
     const bushGeo = new THREE.DodecahedronGeometry(1.35, 1);
     const bushMat = new THREE.MeshStandardMaterial({ roughness: 0.9 });
+    applyFoliageSeason(bushMat, 'bush', { allLeaf: true }); // Nature workstream
     const bushInst = new THREE.InstancedMesh(bushGeo, bushMat, bushes.length);
     bushes.forEach((b, idx) => {
       const gy = getTerrainHeight(b.x, b.z);
@@ -983,6 +986,7 @@ function buildWorldDetailsInner(scene: THREE.Scene): void {
   const fCrownSideGeo = new THREE.DodecahedronGeometry(1.25, 1);
   const fCrownTopGeo = new THREE.DodecahedronGeometry(1.15, 1);
   const fCrownMat = new THREE.MeshStandardMaterial({ roughness: 0.87 });
+  applyFoliageSeason(fCrownMat, 'fruit', { allLeaf: true, treeSeed: 'instance' }); // Nature workstream
   const fTrunks = new THREE.InstancedMesh(fTrunkGeo, fTrunkMat, orchardSpots.length);
   const fCrownsMain = new THREE.InstancedMesh(fCrownMainGeo, fCrownMat, orchardSpots.length);
   const fCrownsSide = new THREE.InstancedMesh(fCrownSideGeo, fCrownMat, orchardSpots.length);
@@ -1548,12 +1552,12 @@ function buildWorldDetailsInner(scene: THREE.Scene): void {
       const cx = p.x + Math.cos(ang) * dist;
       const cz = p.z + Math.sin(ang) * dist;
       if (distToPavedRoad(cx, cz) < 8.5) continue;
-      const cy = getTerrainHeight(cx, cz);
-      const cow = makeFleckviehCow(pi * 7 + c);
-      cow.position.set(cx, cy - 0.04, cz);
-      cow.rotation.y = ang + 1.2;
-      scene.add(cow);
-      FLECKVIEH_COWS.push(cow); // [quill/eggs]
+      // Nature workstream: cows are animated, instanced Fleckvieh in src/cattle.ts (was makeFleckviehCow groups)
+      registerPastureCow(cx, cz, ang + 1.2, p.x, p.z);
+      // [quill/eggs] position proxy so the Easter-egg "cow chorus" still finds pasture cows when you honk
+      const cowProxy = new THREE.Object3D();
+      cowProxy.position.set(cx, getTerrainHeight(cx, cz), cz);
+      FLECKVIEH_COWS.push(cowProxy);
     }
   });
 

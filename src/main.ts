@@ -1,6 +1,7 @@
 import './style.css';
 import * as THREE from 'three';
 import { updateFoliageWind } from './treeKit';
+import { applyNatureSeason } from './natureFx'; // Nature workstream
 import { setLakeSky, updateLake } from './water';
 import * as CANNON from 'cannon-es';
 import { FarmAudio } from './audio';
@@ -1235,6 +1236,7 @@ class ScorpionGame {
     if (wx) {
       this.farm.setTerrainSeason(wx.snowAmount, wx.autumnAmount, wx.wetness);
       this.realWorld.setSeason(wx.snowAmount, wx.autumnAmount);
+      applyNatureSeason(wx.preset, wx.snowAmount, wx.autumnAmount, wx.springAmount ?? 0, tod); // Nature workstream
       this.audio.setWeatherRain(wx.wetness);
       this.btnWeather.textContent = wx.label;
       this.btnPauseWeather.textContent = wx.label;
