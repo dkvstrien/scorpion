@@ -340,7 +340,7 @@ class ScorpionGame {
   constructor() {
     const canvas = document.getElementById('game-canvas') as HTMLCanvasElement;
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5)); // perf workstream
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -733,7 +733,8 @@ class ScorpionGame {
 
   private applySettings(): void {
     const q = this.settings.quality;
-    const maxDpr = q === 'high' ? 2 : q === 'medium' ? 1.5 : 1;
+    // perf workstream: the game is fill-rate bound on Retina screens (DPR 2: ~29 fps, 1.5: ~40 fps on a MacBook Air)
+    const maxDpr = q === 'high' ? 1.5 : q === 'medium' ? 1.25 : 1;
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxDpr));
     const shadowSize = q === 'high' ? 2048 : q === 'medium' ? 1024 : 512;
     if (this.sunLight.shadow.mapSize.width !== shadowSize) {
