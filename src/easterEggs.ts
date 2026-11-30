@@ -199,6 +199,30 @@ function makeGlowTexture(star: boolean): THREE.CanvasTexture {
   return tex;
 }
 
+function makeZzzTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 96;
+  c.height = 64;
+  const g = c.getContext('2d')!;
+  g.font = 'bold 22px Georgia, serif';
+  g.lineWidth = 4;
+  g.strokeStyle = 'rgba(40,50,70,0.55)';
+  g.fillStyle = '#ffffff';
+  const zs: [string, number, number, number][] = [
+    ['z', 12, 52, 18],
+    ['z', 36, 38, 24],
+    ['Z', 62, 24, 30]
+  ];
+  for (const [t, x, y, size] of zs) {
+    g.font = `bold ${size}px Georgia, serif`;
+    g.strokeText(t, x, y);
+    g.fillText(t, x, y);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
 function makeSignTexture(lines: string[]): THREE.CanvasTexture {
   const c = document.createElement('canvas');
   c.width = 256;
@@ -250,6 +274,8 @@ export class EasterEggs {
   private readonly starTex = makeGlowTexture(true);
 
   private colliders: ColliderBox[] = [];
+  /** Garden spots already taken by another secret, so two never share a garden. */
+  private usedSpots: THREE.Vector2[] = [];
   private checkTimer = 0;
   private visTimer = 0;
   private readonly tmpV = new THREE.Vector3();
@@ -495,33 +521,32 @@ export class EasterEggs {
     return [x, z];
   }
 
-  /** A garden spot right beside a house box: on grass, clear of roads and of other houses. */
+  /**
+   * A garden spot off one corner of a house box: on grass, clear of roads and other houses. Corners are used because
+   * the village gardens (src/villageLife.ts) put hedges, flowerbeds, benches and woodpiles along the facades.
+   */
   private gardenSpot(b: ColliderBox, gap: number, pad: number): { x: number; z: number; face: number } | null {
     const [cx, , cz, w, , d] = b;
     const rot = b[6] ?? 0;
     const c = Math.cos(rot);
     const s = Math.sin(rot);
-    const sides: [number, number, number][] = [
-      [0, 1, d * 0.5],
-      [0, -1, d * 0.5],
-      [1, 0, w * 0.5],
-      [-1, 0, w * 0.5]
-    ];
-    for (const [nx, nz, half] of sides) {
-      for (const along of [0.15, -0.3, 0.42, -0.45]) {
-        const tx = nz !== 0 ? w * 0.5 * along : 0;
-        const tz = nx !== 0 ? d * 0.5 * along : 0;
-        const lx = nx * (half + gap) + tx;
-        const lz = nz * (half + gap) + tz;
-        const x = cx + lx * c + lz * s;
-        const z = cz - lx * s + lz * c;
-        if (!this.grassyAround(x, z, pad)) continue;
-        if (this.distToRoad(x, z, 6) < 4.5) continue;
-        if (!this.clearOfBuildings(x, z, Math.min(pad, gap - 0.4))) continue;
-        const wnx = nx * c + nz * s;
-        const wnz = -nx * s + nz * c;
-        return { x, z, face: Math.atan2(wnx, wnz) };
-      }
+    for (const [sx, sz] of [
+      [1, 1],
+      [-1, -1],
+      [-1, 1],
+      [1, -1]
+    ]) {
+      const lx = sx * (w * 0.5 + gap);
+      const lz = sz * (d * 0.5 + gap);
+      const x = cx + lx * c + lz * s;
+      const z = cz - lx * s + lz * c;
+      if (this.usedSpots.some((u) => Math.hypot(u.x - x, u.y - z) < 25)) continue;
+      if (!this.grassyAround(x, z, pad)) continue;
+      if (this.distToRoad(x, z, 7) < 5) continue;
+      if (!this.clearOfBuildings(x, z, Math.min(pad, gap - 0.4))) continue;
+      this.usedSpots.push(new THREE.Vector2(x, z));
+      // Face away from the house across its z side
+      return { x, z, face: Math.atan2(sz * s, sz * c) };
     }
     return null;
   }
@@ -1017,41 +1042,47 @@ export class EasterEggs {
     if (!spot) return;
     const root = new THREE.Group();
     const wall = new Kit();
-    wall.add(box(3.6, 0.72, 0.5), 0x8f8a80, [0, 0.36, 0]);
+    wall.add(box(3.6, 0.72, 0.5), 0x6f6a60, [0, 0.36, 0]);
     let i = 0;
     for (let row = 0; row < 3; row++) {
       for (let x = -1.65 + (row % 2) * 0.22; x < 1.7; x += 0.42 + hash(i) * 0.16) {
-        const g = 0.52 + hash(i + 11) * 0.16;
-        const shade = Math.round(g * 255);
-        const col = (shade << 16) | (Math.round(shade * 0.97) << 8) | Math.round(shade * 0.9);
+        const g = 0.5 + hash(i + 11) * 0.2;
+        const warm = hash(i + 23) * 0.08;
+        const col =
+          (Math.round(g * 255) << 16) | (Math.round(g * (0.94 - warm) * 255) << 8) | Math.round(g * (0.84 - warm * 2) * 255);
         wall.add(box(0.4 + hash(i) * 0.12, 0.22, 0.56), col, [x, 0.13 + row * 0.24, (hash(i + 5) - 0.5) * 0.04], [0, 0, (hash(i + 3) - 0.5) * 0.12]);
         i++;
       }
     }
-    wall.add(box(3.7, 0.08, 0.6), 0xa8a196, [0, 0.76, 0]); // flat capstones, sun-warmed
+    wall.add(box(3.7, 0.08, 0.6), 0xb3a58c, [0, 0.76, 0]); // flat capstones, sun-warmed
+    wall.add(sph(0.3, 8, 6), 0x6f9a3c, [1.75, 0.7, 0.05], [0, 0, 0], [0.9, 0.35, 1.2]); // moss
     wall.add(sph(0.22, 8, 6), 0x5c8a3a, [-1.9, 0.18, 0.1], [0, 0, 0], [1, 0.8, 1]); // tuft of greenery
     wall.add(sph(0.14, 8, 6), 0xd84f7a, [-1.85, 0.36, 0.2]);
     root.add(wall.mesh(this.vcMat));
 
     const cat = new Kit();
     const fur = 0xe08a34;
-    cat.add(sph(0.2, 12, 9), fur, [0, 0.12, 0], [0, 0, 0], [1.35, 0.62, 0.95]);
-    cat.add(sph(0.11, 10, 8), fur, [0.24, 0.12, 0.1], [0, 0, 0], [1, 0.85, 1]);
-    cat.add(sph(0.06, 8, 6), 0xf6e8d4, [0.31, 0.09, 0.15]); // muzzle
-    cat.add(cone(0.045, 0.09, 4), fur, [0.25, 0.22, 0.04], [0, 0, -0.2]);
-    cat.add(cone(0.045, 0.09, 4), fur, [0.25, 0.22, 0.16], [0.2, 0, -0.2]);
-    cat.add(new THREE.TorusGeometry(0.2, 0.045, 6, 16, Math.PI * 1.15), fur, [0.0, 0.07, 0.02], [Math.PI / 2, 0, 0.6]);
-    // Darker tabby stripes
-    for (let k = 0; k < 4; k++) cat.add(box(0.035, 0.05, 0.36), 0xb5631d, [-0.15 + k * 0.1, 0.24, 0], [0, 0, 0.1]);
-    cat.add(box(0.06, 0.012, 0.012), 0x2a1a10, [0.33, 0.14, 0.07]); // closed eyes
-    cat.add(box(0.06, 0.012, 0.012), 0x2a1a10, [0.33, 0.14, 0.15]);
+    const tabby = (c: THREE.Vector3) => (Math.sin(c.x * 46) > 0.35 && c.y > 0.0 ? 0xb8641f : fur);
+    cat.add(sph(0.2, 16, 10), tabby, [0, 0.12, 0], [0, 0, 0], [1.35, 0.62, 0.95]);
+    cat.add(sph(0.13, 12, 9), fur, [0.25, 0.13, 0.12], [0, 0, 0], [1, 0.85, 1]); // head resting on paws
+    cat.add(sph(0.065, 8, 6), 0xf6e8d4, [0.34, 0.1, 0.15]); // white muzzle
+    cat.add(sph(0.022, 6, 4), 0xe58a8a, [0.395, 0.12, 0.15]); // pink nose
+    cat.add(sph(0.07, 8, 6), 0xf6e8d4, [0.3, 0.04, 0.0], [0, 0, 0], [1.4, 0.6, 1]); // paws
+    cat.add(cone(0.06, 0.12, 4), fur, [0.24, 0.27, 0.05], [-0.25, 0, -0.25]);
+    cat.add(cone(0.06, 0.12, 4), fur, [0.24, 0.27, 0.2], [0.25, 0, -0.25]);
+    cat.add(cone(0.035, 0.07, 4), 0xf0b0a0, [0.255, 0.265, 0.05], [-0.25, 0, -0.25]);
+    cat.add(cone(0.035, 0.07, 4), 0xf0b0a0, [0.255, 0.265, 0.2], [0.25, 0, -0.25]);
+    // Tail curled round the front
+    cat.add(new THREE.TorusGeometry(0.24, 0.045, 6, 18, Math.PI * 1.05), (c) => (c.x > 0.12 ? 0xf6e8d4 : fur), [0.02, 0.05, 0.02], [Math.PI / 2, 0, -0.5]);
+    cat.add(box(0.07, 0.012, 0.012), 0x2a1a10, [0.36, 0.165, 0.09], [0, 0.3, 0.15]); // closed eyes
+    cat.add(box(0.07, 0.012, 0.012), 0x2a1a10, [0.36, 0.165, 0.22], [0, -0.3, 0.15]);
     const catMesh = cat.mesh(this.vcMat);
     catMesh.position.set(0.6, 0.8, 0);
     root.add(catMesh);
     const zzz = new THREE.Sprite(
-      new THREE.SpriteMaterial({ map: makeSignTexture(['z z Z']), transparent: true, opacity: 0, depthWrite: false })
+      new THREE.SpriteMaterial({ map: makeZzzTexture(), transparent: true, opacity: 0, depthWrite: false })
     );
-    zzz.scale.set(0.5, 0.19, 1);
+    zzz.scale.set(0.42, 0.28, 1);
     zzz.position.set(0.85, 1.3, 0);
     root.add(zzz);
 
