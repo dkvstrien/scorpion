@@ -873,3 +873,121 @@ export function roomShell(
   batch.box(wall, rw + t, height, t, doorW / 2 + (rw + t) / 2, height / 2, t / 2);
   batch.box(wall, doorW, height - doorH, t, 0, doorH + (height - doorH) / 2, t / 2);
 }
+
+// ---------------------------------------------------------------------------
+// Furniture & set-dressing helpers (all go through a StaticBatch → few draw calls)
+// ---------------------------------------------------------------------------
+
+/** Soft dark contact shadow decal (fakes ambient occlusion under furniture and people). */
+let blobTex: THREE.Texture | null = null;
+let blobMat: THREE.MeshBasicMaterial | null = null;
+export function blobShadowMat(): THREE.MeshBasicMaterial {
+  if (!blobMat) {
+    blobTex = canvasTex(128, 128, (ctx, w, h) => {
+      const g = ctx.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2);
+      g.addColorStop(0, 'rgba(0,0,0,0.55)');
+      g.addColorStop(0.55, 'rgba(0,0,0,0.3)');
+      g.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, w, h);
+    });
+    blobTex.wrapS = blobTex.wrapT = THREE.ClampToEdgeWrapping;
+    blobMat = new THREE.MeshBasicMaterial({ map: blobTex, transparent: true, depthWrite: false, opacity: 0.8 });
+    blobMat.polygonOffset = true;
+    blobMat.polygonOffsetFactor = -2;
+  }
+  return blobMat;
+}
+const blobGeo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+export function blobShadow(batch: StaticBatch, x: number, z: number, w: number, d: number, y = 0.004): void {
+  batch.addGeo(blobGeo, blobShadowMat(), x, y, z, 0, 0, 0, w, 1, d);
+}
+
+/** Simple wooden chair facing -Z by default (ry rotates). */
+export function chair(batch: StaticBatch, wood: THREE.Material, x: number, z: number, ry = 0, heart = true): void {
+  const c = Math.cos(ry);
+  const s = Math.sin(ry);
+  const P = (lx: number, lz: number): [number, number] => [x + lx * c + lz * s, z - lx * s + lz * c];
+  let [px, pz] = P(0, 0);
+  batch.box(wood, 0.44, 0.05, 0.42, px, 0.46, pz, ry);
+  for (const [lx, lz] of [
+    [-0.17, -0.16],
+    [0.17, -0.16],
+    [-0.17, 0.16],
+    [0.17, 0.16]
+  ]) {
+    [px, pz] = P(lx, lz);
+    batch.box(wood, 0.045, 0.46, 0.045, px, 0.23, pz, ry);
+  }
+  // Backrest plank (Bavarian "Stabelle" style) on the +Z side
+  [px, pz] = P(0, 0.19);
+  batch.addGeo(unitBox, wood, px, 0.78, pz, -0.12, ry, 0, 0.4, 0.5, 0.04);
+  if (heart) {
+    // a darker "cut-out" heart hint
+    batch.addGeo(heartGeo, darkCut, px - s * 0.026, 0.84, pz - c * 0.026, -0.12, ry, 0, 1, 1, 1);
+  }
+}
+const darkCut = new THREE.MeshStandardMaterial({ color: 0x1e120a, roughness: 1 });
+const heartGeo = (() => {
+  const sh = new THREE.Shape();
+  sh.moveTo(0, -0.05);
+  sh.bezierCurveTo(-0.07, 0.0, -0.06, 0.06, 0, 0.035);
+  sh.bezierCurveTo(0.06, 0.06, 0.07, 0.0, 0, -0.05);
+  const g = new THREE.ShapeGeometry(sh, 6);
+  return g;
+})();
+
+/** Rectangular table: top w×d at height h. */
+export function table(batch: StaticBatch, top: THREE.Material, legs: THREE.Material, x: number, z: number, w: number, d: number, h = 0.76, ry = 0): void {
+  batch.box(top, w, 0.05, d, x, h - 0.025, z, ry);
+  const c = Math.cos(ry);
+  const s = Math.sin(ry);
+  // apron
+  batch.box(legs, w - 0.12, 0.1, d - 0.12, x, h - 0.1, z, ry);
+  for (const [lx, lz] of [
+    [-w / 2 + 0.08, -d / 2 + 0.08],
+    [w / 2 - 0.08, -d / 2 + 0.08],
+    [-w / 2 + 0.08, d / 2 - 0.08],
+    [w / 2 - 0.08, d / 2 - 0.08]
+  ]) {
+    batch.box(legs, 0.07, h - 0.05, 0.07, x + lx * c + lz * s, (h - 0.05) / 2, z - lx * s + lz * c, ry);
+  }
+}
+
+/** Wall window seen from inside: deep reveal, frame with cross bars, glowing pane. Wall normal points +inward. */
+export function windowInside(
+  batch: StaticBatch,
+  frame: THREE.Material,
+  pane: THREE.Material,
+  x: number,
+  y: number,
+  z: number,
+  w: number,
+  h: number,
+  ry: number,
+  bars = true
+): void {
+  const c = Math.cos(ry);
+  const s = Math.sin(ry);
+  const off = (lx: number, lz: number): [number, number] => [x + lx * c + lz * s, z - lx * s + lz * c];
+  let [px, pz] = off(0, -0.02);
+  batch.box(pane, w, h, 0.02, px, y, pz, ry);
+  // frame
+  [px, pz] = off(0, 0.0);
+  batch.box(frame, w + 0.12, 0.07, 0.07, px, y + h / 2, pz, ry);
+  batch.box(frame, w + 0.12, 0.07, 0.07, px, y - h / 2, pz, ry);
+  [px, pz] = off(-w / 2, 0);
+  batch.box(frame, 0.07, h, 0.07, px, y, pz, ry);
+  [px, pz] = off(w / 2, 0);
+  batch.box(frame, 0.07, h, 0.07, px, y, pz, ry);
+  if (bars) {
+    [px, pz] = off(0, 0.0);
+    batch.box(frame, 0.045, h, 0.05, px, y, pz, ry);
+    batch.box(frame, w, 0.045, 0.05, px, y + h * 0.12, pz, ry);
+  }
+  // sill
+  [px, pz] = off(0, 0.1);
+  batch.box(frame, w + 0.25, 0.05, 0.22, px, y - h / 2 - 0.03, pz, ry);
+}
+
+export { unitBox };
