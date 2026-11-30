@@ -331,7 +331,7 @@ export class InteriorManager {
       // Backed against a wall: rise and look down over the shoulder instead of staring at the back of the head
       const squeeze = THREE.MathUtils.clamp((0.75 - t) / 0.55, 0, 1);
       cy += squeeze * 0.9;
-      cy = Math.min(cy, ceil - 0.25);
+      cy = Math.min(cy, (a.room.cameraCeiling ? a.room.cameraCeiling(cx, cz) : ceil) - 0.25);
       lx = l.x - Math.sin(localHeading) * (1.2 + squeeze * 1.6);
       lz = l.z - Math.cos(localHeading) * (1.2 + squeeze * 1.6);
       ly = py + 1.35 - squeeze * 0.5;

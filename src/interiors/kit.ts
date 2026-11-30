@@ -39,6 +39,8 @@ export interface InteriorRoom {
   /** Walkable box (local frame). */
   bounds: { minX: number; maxX: number; minZ: number; maxZ: number };
   ceiling: number;
+  /** Optional per-spot camera ceiling (e.g. low under an organ loft, high in the nave). */
+  cameraCeiling?: (x: number, z: number) => number;
   blockers: Blocker[];
   platforms: Platform[];
   hotspots: Hotspot[];
