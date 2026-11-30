@@ -6,7 +6,10 @@ import {
   buildBushGeometry,
   buildPineGeometry,
   buildSpruceGeometry,
-  createFoliageMaterial
+  createFoliageMaterial,
+  FOLIAGE_SEASON_GLSL,
+  foliageSeason,
+  setFoliageSeason
 } from './treeKit';
 
 /**
@@ -160,6 +163,65 @@ function createTreeImpostorTexture(kind: 'conifer' | 'broadleaf'): THREE.CanvasT
   return tex;
 }
 
+/**
+ * Seasonal patch for the distant impostor cards so they match the 3D trees across the 265-300 m ring:
+ * same per-tree autumn palette (seeded from the instance position), bare twig haze in winter with snow on
+ * the lit tops of the spruce tiers, lime freshness and the odd blossoming wild cherry in spring.
+ */
+function applyImpostorSeason(mat: THREE.MeshLambertMaterial, conifer: boolean): void {
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uAutumn = foliageSeason.uAutumn;
+    shader.uniforms.uSnow = foliageSeason.uSnow;
+    shader.uniforms.uSpring = foliageSeason.uSpring;
+    shader.vertexShader =
+      'varying float vImpSeed;\nvarying vec3 vImpW;\n' +
+      shader.vertexShader.replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+        mat4 impM = modelMatrix;
+        #ifdef USE_INSTANCING
+          impM = modelMatrix * instanceMatrix;
+        #endif
+        vImpSeed = fract(sin(impM[3].x * 0.1731 + impM[3].z * 0.2443) * 4375.85);
+        vImpW = (impM * vec4(transformed, 1.0)).xyz;`
+      );
+    shader.fragmentShader =
+      FOLIAGE_SEASON_GLSL +
+      'varying float vImpSeed;\nvarying vec3 vImpW;\n' +
+      shader.fragmentShader.replace(
+        '#include <map_fragment>',
+        `#include <map_fragment>
+        {
+          vec3 b = diffuseColor.rgb;
+          float lum = dot(b, vec3(0.2126, 0.7152, 0.0722));
+          float shade = clamp(lum / 0.1, 0.45, 1.4);
+          float leaf = smoothstep(0.004, 0.03, b.g - b.r);
+          float n = fwNoise(vImpW * 0.55 + vImpSeed * 7.0);
+          ${conifer ? '' : `
+          if (uSpring > 0.001) {
+            b = mix(b, b * vec3(1.2, 1.18, 0.62) + vec3(0.012, 0.018, 0.0), uSpring * leaf);
+            float bloom = step(0.88, vImpSeed) * smoothstep(0.3, 0.52, fwNoise(vImpW * 3.1 + 5.0));
+            b = mix(b, vec3(0.93, 0.93, 0.86) * clamp(shade, 0.6, 1.1), uSpring * bloom * leaf);
+          }
+          if (uAutumn > 0.001) {
+            vec3 aut = fwAutumnColor(vImpSeed, n, 1.0) * shade * 0.6;
+            b = mix(b, aut, uAutumn * leaf);
+          }
+          if (uSnow > 0.001) {
+            if (uSnow > 0.5 && leaf > 0.5 && fwNoise(vImpW * 2.4 + vImpSeed * 3.0) < 0.42) discard;
+            b = mix(b, vec3(0.16, 0.12, 0.10) * clamp(shade, 0.7, 1.2), uSnow * leaf);
+          }`}
+          if (uSnow > 0.001) {
+            float lit = smoothstep(0.75, 1.25, shade + (fwNoise(vImpW * 1.7) - 0.5) * 0.5);
+            b = mix(b, vec3(0.80, 0.85, 0.92), uSnow * lit * ${conifer ? '0.85' : '0.6'});
+          }
+          diffuseColor.rgb = b;
+        }`
+      );
+  };
+  mat.customProgramCacheKey = () => `impostor-season-${conifer ? 'c' : 'b'}-1`;
+}
+
 export class BavarianCanopySystem {
   private treeChunks = new Map<string, FloraItem[]>();
   private bushChunks = new Map<string, FloraItem[]>();
@@ -190,10 +252,10 @@ export class BavarianCanopySystem {
   private readonly bushTints = [0xd8ecd0, 0xeaf5d4, 0xf4dfb4, 0xcce2c4, 0xf2d2c8];
 
   constructor(private scene: THREE.Scene) {
-    this.coniferMat = createFoliageMaterial({ roughness: 0.9, swayScale: 0.7, pivotY: 2.5 });
+    this.coniferMat = createFoliageMaterial({ roughness: 0.9, swayScale: 0.7, pivotY: 2.5, season: 'conifer' });
     this.coniferMat.side = THREE.DoubleSide;
-    this.oakMat = createFoliageMaterial({ roughness: 0.84, swayScale: 1.0, pivotY: 3.0 });
-    this.bushMat = createFoliageMaterial({ roughness: 0.9, swayScale: 2.2, pivotY: 0.2 });
+    this.oakMat = createFoliageMaterial({ roughness: 0.84, swayScale: 1.0, pivotY: 3.0, season: 'broadleaf' });
+    this.bushMat = createFoliageMaterial({ roughness: 0.9, swayScale: 2.2, pivotY: 0.2, season: 'bush' });
 
     this.spruceMesh = new THREE.InstancedMesh(buildSpruceGeometry(), this.coniferMat, MAX_NEAR_SPRUCE);
     this.pineMesh = new THREE.InstancedMesh(buildPineGeometry(), this.coniferMat, MAX_NEAR_PINE);
@@ -286,6 +348,8 @@ export class BavarianCanopySystem {
         alphaTest: 0.45,
         side: THREE.DoubleSide
       });
+      applyImpostorSeason(this.impConMat, true);
+      applyImpostorSeason(this.impOakMat, false);
       this.impConiferMesh = new THREE.InstancedMesh(buildCrossedCardGeometry(7.2, 11.4), this.impConMat, this.allConifers.length);
       this.impOakMesh = new THREE.InstancedMesh(buildCrossedCardGeometry(7.6, 10.0), this.impOakMat, this.allBroadleafs.length);
       this.impConiferMesh.frustumCulled = false;
@@ -300,23 +364,9 @@ export class BavarianCanopySystem {
     }
   }
 
+  /** Snow & autumn now live in shared shader uniforms (treeKit) so every foliage mesh turns together. */
   public setSeason(snowAmount: number, autumnAmount: number): void {
-    const winterColConifer = new THREE.Color(0xd2e4ee);
-    const winterColOak = new THREE.Color(0xe6eef6);
-    const autumnColConifer = new THREE.Color(0xebe3cc);
-    const autumnColOak = new THREE.Color(0xf5a942);
-    const autumnColBush = new THREE.Color(0xe59c4a);
-    const white = new THREE.Color(0xffffff);
-
-    const cCon = white.clone().lerp(autumnColConifer, autumnAmount).lerp(winterColConifer, snowAmount);
-    const cOak = white.clone().lerp(autumnColOak, autumnAmount).lerp(winterColOak, snowAmount);
-    const cBush = white.clone().lerp(autumnColBush, autumnAmount).lerp(winterColOak, snowAmount);
-
-    this.coniferMat.color.copy(cCon);
-    this.oakMat.color.copy(cOak);
-    this.bushMat.color.copy(cBush);
-    if (this.impConMat) this.impConMat.color.copy(cCon);
-    if (this.impOakMat) this.impOakMat.color.copy(cOak);
+    setFoliageSeason(snowAmount, autumnAmount, foliageSeason.uSpring.value);
   }
 
   public update(px: number, pz: number): void {

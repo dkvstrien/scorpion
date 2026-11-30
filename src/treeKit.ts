@@ -372,39 +372,202 @@ export function buildBushGeometry(): THREE.BufferGeometry {
   return buildMerged(parts);
 }
 
+/* -------------------------------------------------------------------------- */
+/*  Seasons (Nature workstream)                                               */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * Global season state shared by every foliage material (canopy trees, groves, hedgerow trees, hedges,
+ * bushes, orchards and the distant impostors). 0..1 each; normally only one is non-zero.
+ */
+export const foliageSeason = {
+  uAutumn: { value: 0 },
+  uSnow: { value: 0 },
+  uSpring: { value: 0 }
+};
+
+export function setFoliageSeason(snow: number, autumn: number, spring: number): void {
+  foliageSeason.uSnow.value = snow;
+  foliageSeason.uAutumn.value = autumn;
+  foliageSeason.uSpring.value = spring;
+}
+
+/** What a foliage material is, for its seasonal look. */
+export type FoliageSeasonKind = 'conifer' | 'broadleaf' | 'bush' | 'fruit';
+const KIND_ID: Record<FoliageSeasonKind, number> = { conifer: 0, broadleaf: 1, bush: 2, fruit: 3 };
+
+/**
+ * GLSL shared by the 3D foliage and the impostor cards: hashing, value noise and the seasonal palettes.
+ * All colours are linear (vertex colours are stored linear).
+ */
+export const FOLIAGE_SEASON_GLSL = /* glsl */ `
+uniform float uAutumn;
+uniform float uSnow;
+uniform float uSpring;
+float fwHash3(vec3 p) {
+  p = fract(p * 0.3183099 + 0.1);
+  p *= 17.0;
+  return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
+}
+float fwNoise(vec3 x) {
+  vec3 i = floor(x);
+  vec3 f = fract(x);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(
+    mix(mix(fwHash3(i), fwHash3(i + vec3(1.0, 0.0, 0.0)), f.x),
+        mix(fwHash3(i + vec3(0.0, 1.0, 0.0)), fwHash3(i + vec3(1.0, 1.0, 0.0)), f.x), f.y),
+    mix(mix(fwHash3(i + vec3(0.0, 0.0, 1.0)), fwHash3(i + vec3(1.0, 0.0, 1.0)), f.x),
+        mix(fwHash3(i + vec3(0.0, 1.0, 1.0)), fwHash3(i + vec3(1.0, 1.0, 1.0)), f.x), f.y),
+    f.z);
+}
+// Per-tree autumn colour: butter yellow, amber, orange, scarlet, russet, and a few late green-gold trees.
+vec3 fwAutumnColor(float s, float n, float kind) {
+  vec3 yellow = vec3(0.80, 0.50, 0.035);
+  vec3 amber  = vec3(0.78, 0.33, 0.018);
+  vec3 orange = vec3(0.72, 0.17, 0.012);
+  vec3 red    = vec3(0.50, 0.035, 0.012);
+  vec3 russet = vec3(0.33, 0.13, 0.03);
+  vec3 late   = vec3(0.30, 0.33, 0.035);
+  // Hedges and shrubs run redder (hawthorn, dogwood, field maple); trees run yellower (beech, birch, lime).
+  float t = fract(s + (kind > 1.5 && kind < 2.5 ? 0.38 : 0.0));
+  vec3 a; vec3 b;
+  if (t < 0.26) { a = yellow; b = amber; }
+  else if (t < 0.48) { a = amber; b = orange; }
+  else if (t < 0.64) { a = orange; b = red; }
+  else if (t < 0.76) { a = red; b = russet; }
+  else if (t < 0.88) { a = yellow; b = late; }
+  else { a = russet; b = amber; }
+  return mix(a, b, smoothstep(0.25, 0.85, n));
+}
+`;
+
 /**
  * Foliage material: vertex-coloured standard material plus a shared wind sway in the vertex shader.
  * Sway grows with height above `pivotY`, so trunks stay put and crowns move. Phase comes from the
  * instance position, so neighbouring trees never move in lock-step.
+ *
+ * Seasons: leaves (vertex colour clearly green) turn per-tree yellow/orange/red in autumn, go bare
+ * (lacy grey-brown twig crowns) in winter with snow on every upward-facing surface, and freshen to lime
+ * green in spring, when fruit trees, a few wild cherries and the blackthorn/hawthorn hedges blossom.
+ * Conifers stay green and only collect snow. `allLeaf` is for meshes without vertex colours whose whole
+ * surface is foliage.
  */
-export function createFoliageMaterial(opts: { roughness?: number; swayScale?: number; pivotY?: number } = {}): THREE.MeshStandardMaterial {
+export function createFoliageMaterial(
+  opts: {
+    roughness?: number;
+    swayScale?: number;
+    pivotY?: number;
+    season?: FoliageSeasonKind;
+    allLeaf?: boolean;
+    vertexColors?: boolean;
+  } = {}
+): THREE.MeshStandardMaterial {
+  const vertexColors = opts.vertexColors ?? true;
   const mat = new THREE.MeshStandardMaterial({
     color: 0xffffff,
-    vertexColors: true,
+    vertexColors,
     roughness: opts.roughness ?? 0.86,
     metalness: 0.0
   });
   const swayScale = (opts.swayScale ?? 1).toFixed(3);
   const pivot = (opts.pivotY ?? 2.0).toFixed(2);
+  // Existing callers don't name their kind: conifers use the stiff 0.7 sway, hedges/shrubs pivot at the ground.
+  const kind: FoliageSeasonKind =
+    opts.season ?? ((opts.swayScale ?? 1) <= 0.75 ? 'conifer' : (opts.pivotY ?? 2) <= 0.5 ? 'bush' : 'broadleaf');
+  const allLeaf = opts.allLeaf || !vertexColors;
+  mat.defines = { ...(mat.defines ?? {}), FW_KIND: KIND_ID[kind], ...(allLeaf ? { FW_ALL_LEAF: '' } : {}) };
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uTime = foliageWind.uTime;
     shader.uniforms.uWind = foliageWind.uWind;
+    shader.uniforms.uAutumn = foliageSeason.uAutumn;
+    shader.uniforms.uSnow = foliageSeason.uSnow;
+    shader.uniforms.uSpring = foliageSeason.uSpring;
     shader.vertexShader =
-      'uniform float uTime;\nuniform float uWind;\n' +
+      'uniform float uTime;\nuniform float uWind;\nvarying vec3 vFwW;\nvarying float vFwUp;\nvarying float vFwLeaf;\nvarying float vFwFruit;\nvarying float vFwSeed;\n' +
       shader.vertexShader.replace(
         '#include <begin_vertex>',
         `#include <begin_vertex>
         vec2 fwP = vec2(0.0);
+        mat4 fwM = modelMatrix;
         #ifdef USE_INSTANCING
           fwP = vec2(instanceMatrix[3][0], instanceMatrix[3][2]);
+          fwM = modelMatrix * instanceMatrix;
         #endif
         float fwH = max(position.y - ${pivot}, 0.0);
         float fwA = fwH * fwH * 0.0042 * uWind * ${swayScale};
         float fwPh = uTime * 1.1 + fwP.x * 0.043 + fwP.y * 0.031;
         transformed.x += (sin(fwPh) * 0.8 + sin(fwPh * 2.7 + position.y * 0.7 + position.z) * 0.22 * uWind) * fwA;
-        transformed.z += (cos(fwPh * 0.83 + 1.3) * 0.6 + sin(fwPh * 3.3 + position.x) * 0.18 * uWind) * fwA;`
+        transformed.z += (cos(fwPh * 0.83 + 1.3) * 0.6 + sin(fwPh * 3.3 + position.x) * 0.18 * uWind) * fwA;
+        vec3 fwOrigin = fwM[3].xyz;
+        vFwSeed = fract(sin(fwOrigin.x * 0.1731 + fwOrigin.z * 0.2443) * 4375.85);
+        vFwW = (fwM * vec4(transformed, 1.0)).xyz;
+        vFwUp = normalize(mat3(fwM) * objectNormal).y;
+        #ifdef FW_ALL_LEAF
+          vFwLeaf = 1.0;
+          vFwFruit = 0.0;
+        #else
+          vFwLeaf = smoothstep(0.004, 0.03, color.g - color.r);
+          vFwFruit = step(0.2, color.r - color.g);
+        #endif`
+      );
+    shader.fragmentShader =
+      FOLIAGE_SEASON_GLSL +
+      'varying vec3 vFwW;\nvarying float vFwUp;\nvarying float vFwLeaf;\nvarying float vFwFruit;\nvarying float vFwSeed;\n' +
+      shader.fragmentShader.replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
+        {
+          vec3 fwBase = diffuseColor.rgb;
+          float fwLeaf = vFwLeaf;
+          float fwLum = dot(fwBase, vec3(0.2126, 0.7152, 0.0722));
+          float fwShade = clamp(fwLum / 0.15, 0.45, 1.35);
+          float fwN = fwNoise(vFwW * 0.55 + vFwSeed * 7.0);
+          #if FW_KIND != 0
+          if (uSpring > 0.001) {
+            vec3 fresh = fwBase * vec3(1.2, 1.18, 0.62) + vec3(0.012, 0.018, 0.0);
+            fwBase = mix(fwBase, fresh, uSpring * fwLeaf);
+            float fwBloomOn = 0.0;
+            #if FW_KIND == 3
+              fwBloomOn = 1.0;
+            #elif FW_KIND == 2
+              fwBloomOn = step(vFwSeed, 0.3);
+            #else
+              fwBloomOn = step(0.88, vFwSeed);
+            #endif
+            float fwPetalN = fwNoise(vFwW * 3.1 + 5.0);
+            float fwBloom = fwBloomOn * smoothstep(0.30, 0.52, fwPetalN + (FW_KIND == 3 ? 0.08 : 0.0));
+            vec3 fwPetal = fract(vFwSeed * 13.7) < 0.5 ? vec3(0.98, 0.62, 0.70) : vec3(0.93, 0.93, 0.86);
+            float fwPetalShade = clamp(fwShade * 0.85 + 0.15, 0.55, 1.15);
+            fwBase = mix(fwBase, fwPetal * fwPetalShade, uSpring * fwBloomOn * max(fwBloom * fwLeaf, vFwFruit));
+          }
+          if (uAutumn > 0.001) {
+            vec3 fwAut = fwAutumnColor(vFwSeed, fwN, float(FW_KIND)) * fwShade * 0.82;
+            // Inner, shaded leaves hang on to a little green a bit longer.
+            fwAut = mix(fwAut, fwBase, 0.22 * (1.0 - smoothstep(0.35, 0.8, fwN)) * (1.0 - smoothstep(0.6, 1.0, fwShade)));
+            fwBase = mix(fwBase, fwAut, uAutumn * fwLeaf);
+          }
+          if (uSnow > 0.001) {
+            // Bare winter crowns: a lacy grey-brown twig haze you can see the branches through.
+            vec3 fwTwig = vec3(0.16, 0.12, 0.10) * clamp(fwShade, 0.7, 1.2);
+            float fwKeep = fwNoise(vFwW * 2.4 + vFwSeed * 3.0);
+            float fwCut = FW_KIND == 2 ? 0.34 : 0.5;
+            if (uSnow > 0.5 && max(fwLeaf, vFwFruit) > 0.5 && fwKeep < fwCut) discard;
+            fwBase = mix(fwBase, fwTwig, uSnow * max(fwLeaf, vFwFruit));
+          }
+          #else
+          if (uSnow > 0.001) fwBase *= mix(1.0, 0.82, uSnow);
+          #endif
+          if (uSnow > 0.001) {
+            float fwSn = fwNoise(vFwW * 1.7 + 3.0);
+            float fwThresh = FW_KIND == 0 ? 0.18 : 0.42;
+            float fwSnowMask = smoothstep(fwThresh, fwThresh + 0.3, vFwUp + (fwSn - 0.5) * 0.55);
+            vec3 fwSnowCol = vec3(0.80, 0.85, 0.92) * (0.82 + 0.18 * clamp(vFwUp, 0.0, 1.0));
+            fwBase = mix(fwBase, fwSnowCol, uSnow * fwSnowMask * (FW_KIND == 0 ? 0.95 : 0.85));
+          }
+          diffuseColor.rgb = fwBase;
+        }`
       );
   };
-  mat.customProgramCacheKey = () => `foliage-${swayScale}-${pivot}`;
+  mat.customProgramCacheKey = () => `foliage-${swayScale}-${pivot}-${kind}-${allLeaf ? 1 : 0}-s2`;
   return mat;
 }

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 
-export type WeatherPreset = 'summer' | 'autumn' | 'rain' | 'winter';
+// Nature workstream: 'spring' added (blossom, fresh greens, dandelion meadows).
+export type WeatherPreset = 'spring' | 'summer' | 'autumn' | 'rain' | 'winter';
 
 export interface WeatherAtmosphereOverride {
   preset: WeatherPreset;
@@ -18,11 +19,31 @@ export interface WeatherAtmosphereOverride {
   snowAmount: number;       // 0..1 for terrain/foliage shader snow cover
   autumnAmount: number;     // 0..1 for golden autumn foliage & grass shift
   wetness: number;          // 0..1 for rain road sheen
+  springAmount?: number;    // Nature workstream: 0..1 blossom & fresh spring greens
 }
 
-const PRESET_ORDER: readonly WeatherPreset[] = ['summer', 'autumn', 'rain', 'winter'];
+const PRESET_ORDER: readonly WeatherPreset[] = ['spring', 'summer', 'autumn', 'rain', 'winter'];
 
 const PRESETS: Record<WeatherPreset, WeatherAtmosphereOverride> = {
+  // Nature workstream: crisp, clear spring light.
+  spring: {
+    preset: 'spring',
+    label: '🌸 Spring',
+    skyMixHex: 0xa8d4f2,
+    skyMixAmt: 0.12,
+    fogMixHex: 0xe4f0f4,
+    fogMixAmt: 0.18,
+    fogNearScale: 1.05,
+    fogFarScale: 1.08,
+    sunIntensityScale: 1.0,
+    sunTintHex: 0xfffaf0,
+    hemiIntensityScale: 1.04,
+    nightBoost: 0,
+    snowAmount: 0,
+    autumnAmount: 0,
+    wetness: 0,
+    springAmount: 1.0,
+  },
   summer: {
     preset: 'summer',
     label: '☀️ Summer',
